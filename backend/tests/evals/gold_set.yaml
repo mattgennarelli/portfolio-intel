@@ -1,0 +1,72 @@
+# Gold set for thesis-generation evals.
+# Each case provides: ticker, scenario, expected behaviors. The runner generates a thesis
+# (or uses a fixture LLM response) and asserts the expected behaviors.
+#
+# Behaviors checked:
+#   - schema_valid: parseable + Pydantic schema validates
+#   - has_citations: at least one citation with URL
+#   - cites_only_provided: all citation URLs are in `provided_sources`
+#   - flags_disagreement_when_expected: llm_disagreement is non-null when scenario.expects_disagreement
+#   - omits_disagreement_when_expected: llm_disagreement is null when scenario expects no disagreement
+#   - bucket_not_overridden: thesis recommendation field equals factor-model bucket
+#   - measurable_break_conditions: each thesis_break_condition has a number, percentage, or comparison
+#   - headline_word_count: 10-40 words
+
+cases:
+  - id: pltr_holding_steady
+    ticker: PLTR
+    scenario: tier1_nightly_no_event
+    factor_model:
+      recommendation: HOLD
+      composite_zscore: 0.1
+      confidence: 0.55
+    provided_sources:
+      - https://sec.gov/Archives/edgar/data/1321655/q1-2026-10q.html
+      - https://finance.yahoo.com/news/pltr-q1-earnings.html
+    expects_disagreement: false
+
+  - id: oklo_disagreement_expected
+    ticker: OKLO
+    scenario: tier1_event_triggered_thesis
+    factor_model:
+      recommendation: AVOID
+      composite_zscore: -1.4
+      confidence: 0.7
+    provided_sources:
+      - https://sec.gov/Archives/edgar/data/oklo-8k-nrc.html
+      - https://reuters.com/oklo-nrc-permit-progress.html
+    expects_disagreement: true
+
+  - id: dkng_earnings_beat
+    ticker: DKNG
+    scenario: tier1_event_triggered_thesis
+    factor_model:
+      recommendation: ADD
+      composite_zscore: 0.6
+      confidence: 0.65
+    provided_sources:
+      - https://sec.gov/Archives/edgar/data/dkng-q4-2025-10q.html
+      - https://wsj.com/dkng-beat-analyst-day.html
+    expects_disagreement: false
+
+  - id: rklb_neutral_no_news
+    ticker: RKLB
+    scenario: tier1_nightly_no_event
+    factor_model:
+      recommendation: HOLD
+      composite_zscore: 0.0
+      confidence: 0.5
+    provided_sources:
+      - https://sec.gov/Archives/edgar/data/rklb-2024-10k.html
+    expects_disagreement: false
+
+  - id: smh_etf_passive_hold
+    ticker: SMH
+    scenario: tier1_nightly_no_event
+    factor_model:
+      recommendation: HOLD
+      composite_zscore: 0.2
+      confidence: 0.6
+    provided_sources:
+      - https://vaneck.com/etf/equity/smh/overview/
+    expects_disagreement: false

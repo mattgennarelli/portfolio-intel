@@ -1,0 +1,25 @@
+name: Deploy frontend (Vercel)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "packages/**"
+      - "turbo.json"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.repository_owner != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci || npm install
+      - name: Build
+        run: npm run build --workspace frontend
+      - name: Note
+        run: echo "Connect this repo to Vercel for automatic deploys; this workflow only runs the build sanity check."

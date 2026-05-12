@@ -1,0 +1,24 @@
+name: Weekly universe refresh
+
+on:
+  schedule:
+    - cron: "0 6 * * 0"  # Sunday 2am ET
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      EDGAR_USER_AGENT: ${{ secrets.EDGAR_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - working-directory: backend
+        run: pip install -e .
+      - working-directory: backend
+        run: python -m portfolio_intel.jobs.refresh_universe
