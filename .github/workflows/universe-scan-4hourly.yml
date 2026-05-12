@@ -1,0 +1,34 @@
+name: Universe scan (4-hourly during market hours)
+
+on:
+  schedule:
+    # 09:00, 13:00, 17:00, 21:00 ET converted to UTC (UTC-4 EDT / UTC-5 EST).
+    # Workflow tolerates running outside market hours — anomaly scan is harmless.
+    - cron: "0 13 * * 1-5"
+    - cron: "0 17 * * 1-5"
+    - cron: "0 21 * * 1-5"
+    - cron: "0 1 * * 2-6"
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      EDGAR_USER_AGENT: ${{ secrets.EDGAR_USER_AGENT }}
+      APP_USER_ID: ${{ secrets.APP_USER_ID }}
+      ENVIRONMENT: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install backend
+        working-directory: backend
+        run: pip install -e .
+      - name: Universe scan
+        working-directory: backend
+        run: python -m portfolio_intel.jobs.universe_scan
