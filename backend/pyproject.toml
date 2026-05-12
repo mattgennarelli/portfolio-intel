@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Personal investment intelligence platform — autonomous monitoring, factor-based recommendations, citation-grounded LLM theses."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "../LICENSE" }
+license = "MIT"
 authors = [{ name = "Matt Gennarelli", email = "matthewgennarelli@gmail.com" }]
 
 dependencies = [
