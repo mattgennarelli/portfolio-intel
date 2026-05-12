@@ -19,15 +19,22 @@ def winsorize(values: Sequence[float], lower: float = 0.01, upper: float = 0.99)
 
 
 def zscore(values: Sequence[float]) -> np.ndarray:
-    """Standard z-score; returns array of same length, NaN-safe."""
+    """Standard z-score; returns array of same length, NaN-safe.
+
+    NaN inputs stay NaN in the output (a missing observation has no z-score).
+    Zero-variance windows return 0 for valid positions, NaN for missing.
+    """
     arr = np.asarray(values, dtype=float)
-    valid = arr[~np.isnan(arr)]
-    if valid.size == 0:
+    valid_mask = ~np.isnan(arr)
+    if not valid_mask.any():
         return arr
+    valid = arr[valid_mask]
     mean = valid.mean()
     std = valid.std(ddof=0)
     if std == 0 or math.isnan(std):
-        return np.zeros_like(arr)
+        out = np.full_like(arr, np.nan)
+        out[valid_mask] = 0.0
+        return out
     return (arr - mean) / std
 
 
