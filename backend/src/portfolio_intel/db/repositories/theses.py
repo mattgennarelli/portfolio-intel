@@ -45,18 +45,11 @@ def get_thesis_history(user_id: UUID, ticker: str, limit: int = 20) -> list[dict
 def insert_thesis(thesis: dict[str, Any]) -> str:
     """Insert a new thesis and supersede any prior current thesis for the same key.
 
-    Returns the new thesis id.
+    Returns the new thesis id. The prior current thesis (if any) is updated with
+    status='superseded' and superseded_by pointing at the new thesis.
     """
     with get_db() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE theses
-                SET status = 'superseded'
-                WHERE user_id = %s AND account_id = %s AND ticker = %s AND status = 'current'
-                """,
-                (str(thesis["user_id"]), str(thesis["account_id"]), thesis["ticker"]),
-            )
             cur.execute(
                 """
                 INSERT INTO theses (
@@ -101,7 +94,23 @@ def insert_thesis(thesis: dict[str, Any]) -> str:
                 },
             )
             row = cur.fetchone()
-            return str(row["id"])
+            new_id = str(row["id"])
+            cur.execute(
+                """
+                UPDATE theses
+                SET status = 'superseded', superseded_by = %s
+                WHERE user_id = %s AND account_id = %s AND ticker = %s
+                  AND status = 'current' AND id <> %s
+                """,
+                (
+                    new_id,
+                    str(thesis["user_id"]),
+                    str(thesis["account_id"]),
+                    thesis["ticker"],
+                    new_id,
+                ),
+            )
+            return new_id
 
 
 def days_since_last_thesis(user_id: UUID, ticker: str) -> int | None:

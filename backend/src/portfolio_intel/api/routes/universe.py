@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ...db.client import get_db
 from ...db.repositories import tickers as ticker_repo
@@ -16,7 +16,7 @@ router = APIRouter()
 @router.get("")
 def list_universe(
     user_id: CurrentUserId,
-    pag: dict = pagination,  # type: ignore
+    pag: dict = Depends(pagination),
     sector: str | None = None,
     search: str | None = None,
 ) -> dict[str, Any]:
