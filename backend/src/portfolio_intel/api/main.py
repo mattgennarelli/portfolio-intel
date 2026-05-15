@@ -10,9 +10,11 @@ from .routes import (
     chat,
     events,
     holdings,
+    portfolio,
     profile,
     scenarios,
     theses,
+    transactions,
     universe,
     watchlist,
 )
@@ -37,6 +39,7 @@ def health():
 
 
 app.include_router(holdings.router, prefix="/holdings", tags=["holdings"])
+app.include_router(portfolio.router, prefix="/portfolio", tags=["portfolio"])
 app.include_router(watchlist.router, prefix="/watchlist", tags=["watchlist"])
 app.include_router(universe.router, prefix="/universe", tags=["universe"])
 app.include_router(theses.router, prefix="/theses", tags=["theses"])
@@ -45,3 +48,4 @@ app.include_router(alerts.router, prefix="/alerts", tags=["alerts"])
 app.include_router(profile.router, prefix="/profile", tags=["profile"])
 app.include_router(chat.router, prefix="/chat", tags=["chat"])
 app.include_router(scenarios.router, prefix="/scenarios", tags=["scenarios"])
+app.include_router(transactions.router, prefix="/transactions", tags=["transactions"])

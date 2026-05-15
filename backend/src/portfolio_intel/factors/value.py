@@ -28,7 +28,19 @@ def compute(fundamentals: dict[str, Any]) -> dict[str, float | None]:
 
 
 def _none_if_nonpositive(value):
-    """Negative or zero P/E etc. is meaningless — drop to None for cleaner z-scoring."""
-    if value is None or value <= 0:
+    """Negative or zero P/E etc. is meaningless — drop to None for cleaner z-scoring.
+
+    yfinance sometimes returns float('inf') for ratios with near-zero denominators
+    (negative-earnings P/E, etc.). After JSON round-trip these surface as the string
+    'Infinity', so coerce to None alongside non-finite floats.
+    """
+    if value is None:
         return None
-    return float(value)
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    import math
+    if not math.isfinite(f) or f <= 0:
+        return None
+    return f

@@ -6,7 +6,10 @@ Free tier; no API key. Subject to rate limits and occasional 429s.
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -15,6 +18,10 @@ import yfinance as yf
 from .base import DataClient, with_retries
 
 log = logging.getLogger(__name__)
+
+_TZ_CACHE = Path(os.environ.get("YF_TZ_CACHE", Path(tempfile.gettempdir()) / "portfolio-intel-yf"))
+_TZ_CACHE.mkdir(parents=True, exist_ok=True)
+yf.set_tz_cache_location(str(_TZ_CACHE))
 
 
 class YFinanceClient(DataClient):
@@ -33,6 +40,9 @@ class YFinanceClient(DataClient):
         )
         if df.empty:
             return df
+        # Newer yfinance always returns MultiIndex columns ('Close', 'TICKER'); flatten.
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
         df = df.rename(
             columns={
                 "Open": "open",
@@ -97,6 +107,51 @@ class YFinanceClient(DataClient):
             "fetched_at": datetime.utcnow().isoformat(),
         }
 
+    @with_retries(attempts=3)
+    def get_etf_fundamentals(self, ticker: str) -> dict[str, Any]:
+        """ETF-specific snapshot. Different field set than stocks — AUM, yield, category, etc."""
+        t = yf.Ticker(ticker)
+        info = t.info or {}
+        nav = info.get("navPrice") or info.get("regularMarketPrice")
+        avg_vol = info.get("averageVolume") or info.get("averageVolume10days")
+        avg_dollar_volume = float(nav) * float(avg_vol) if nav and avg_vol else None
+        return {
+            "total_assets": info.get("totalAssets"),
+            "nav_price": nav,
+            "yield": info.get("yield"),
+            "expense_ratio": info.get("annualReportExpenseRatio"),
+            "three_year_avg_return": info.get("threeYearAverageReturn"),
+            "five_year_avg_return": info.get("fiveYearAverageReturn"),
+            "ytd_return": info.get("ytdReturn"),
+            "beta_3y": info.get("beta3Year") or info.get("beta"),
+            "average_volume": avg_vol,
+            "avg_dollar_volume": avg_dollar_volume,
+            "category": info.get("category"),
+            "fund_family": info.get("fundFamily"),
+            "fetched_at": datetime.utcnow().isoformat(),
+        }
+
+    @with_retries(attempts=3)
+    def get_analyst_snapshot(self, ticker: str) -> dict[str, Any]:
+        """Today's analyst-consensus fields from Ticker.info.
+
+        Free replacement for Finnhub price_target / eps_estimates. Persisted daily so
+        90-day deltas can be derived from the snapshot history (see factors.sentiment).
+        """
+        t = yf.Ticker(ticker)
+        info = t.info or {}
+        return {
+            "target_mean_price": info.get("targetMeanPrice"),
+            "target_high_price": info.get("targetHighPrice"),
+            "target_low_price": info.get("targetLowPrice"),
+            "target_median_price": info.get("targetMedianPrice"),
+            "recommendation_mean": info.get("recommendationMean"),
+            "num_analyst_opinions": info.get("numberOfAnalystOpinions"),
+            "forward_eps": info.get("forwardEps"),
+            "trailing_eps": info.get("trailingEps"),
+            "forward_pe": info.get("forwardPE"),
+        }
+
     def batch_history(self, tickers: list[str], *, since: date) -> dict[str, pd.DataFrame]:
         """Pull EOD history for many tickers in a single yfinance call."""
         if not tickers:
@@ -107,7 +162,7 @@ class YFinanceClient(DataClient):
             progress=False,
             group_by="ticker",
             auto_adjust=False,
-            threads=True,
+            threads=2,
         )
         out: dict[str, pd.DataFrame] = {}
         if isinstance(df.columns, pd.MultiIndex):

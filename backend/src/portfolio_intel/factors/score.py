@@ -1,15 +1,25 @@
 """Composite scoring: combine sub-factor z-scores → group scores → composite z-score → bucket.
 
 Pulls weights from the active row in factor_weight_versions.
+
+If `user_id`+`account_id` are supplied, the per-account branch also:
+- computes target weights from user profile + conviction (see ADR 011),
+- writes them back to positions.target_weight_pct (derived cache),
+- computes drift, and
+- overrides the stored bucket with the held-aware bucket for held tickers.
 """
 
 from __future__ import annotations
 
 import logging
 from typing import Any
+from uuid import UUID
 
+from ..db.client import get_db
 from ..db.repositories import factor_scores as score_repo
+from ..db.repositories import positions as position_repo
 from ..db.repositories import tickers as ticker_repo
+from ..portfolio.target_weights import compute_targets
 from ..utils.math import nan_mean
 from .compute import compute_features_for_ticker
 from .normalize import normalize_subfactors
@@ -18,19 +28,34 @@ from .recommend import bucket_for_zscore, confidence_from_factors
 log = logging.getLogger(__name__)
 
 
-def score_universe(tickers: list[str], *, version: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+def score_universe(
+    tickers: list[str],
+    *,
+    version: dict[str, Any] | None = None,
+    held_tickers: set[str] | None = None,
+    user_id: UUID | None = None,
+    account_id: UUID | None = None,
+    offline: bool = False,
+) -> dict[str, dict[str, Any]]:
     """Compute and persist factor scores for a list of tickers.
 
-    Returns {ticker: score_row_dict}.
+    When `user_id` and `account_id` are provided, targets/drift are computed
+    against the user profile and held positions in that account, the held-aware
+    bucket replaces the universe bucket for held tickers, and the derived
+    target_weight_pct is written back to `positions`.
+
+    Returns {ticker: score_row_dict}, with `target_weight_pct`, `current_weight_pct`,
+    and `drift_pp` populated for held tickers when account context is provided.
     """
     version = version or score_repo.get_active_weight_version()
     weights = version["weights"] if isinstance(version["weights"], dict) else {}
+    held_tickers = held_tickers or set()
 
     raw_features: dict[str, dict[str, float | None]] = {}
     sector_lookup: dict[str, str | None] = {}
     for ticker in tickers:
         try:
-            feats = compute_features_for_ticker(ticker)
+            feats = compute_features_for_ticker(ticker, offline=offline)
         except Exception as exc:  # noqa: BLE001
             log.warning("feature compute failed for %s: %s", ticker, exc)
             feats = {}
@@ -40,10 +65,24 @@ def score_universe(tickers: list[str], *, version: dict[str, Any] | None = None)
 
     normalized = normalize_subfactors(raw_features, sector_lookup)
 
+    scored: dict[str, dict[str, Any]] = {}
+    for ticker in tickers:
+        scored[ticker] = _composite_score(normalized.get(ticker, {}), weights)
+
+    target_weights: dict[str, float] = {}
+    drift_lookup: dict[str, float] = {}
+    if user_id is not None and account_id is not None and held_tickers:
+        held_list = sorted(held_tickers)
+        target_weights = compute_targets(user_id, held_list, scored)
+        drift_lookup = _compute_drift(account_id, target_weights)
+        _persist_target_weights(account_id, target_weights)
+
     out: dict[str, dict[str, Any]] = {}
     for ticker in tickers:
-        score = _composite_score(normalized.get(ticker, {}), weights)
-        bucket = bucket_for_zscore(score["composite_zscore"], held=False)
+        score = scored[ticker]
+        is_held = ticker in held_tickers
+        drift = drift_lookup.get(ticker)
+        bucket = bucket_for_zscore(score["composite_zscore"], held=is_held, drift_pp=drift)
         confidence = confidence_from_factors(score)
         row: dict[str, Any] = {
             "ticker": ticker,
@@ -53,12 +92,39 @@ def score_universe(tickers: list[str], *, version: dict[str, Any] | None = None)
             "confidence": confidence,
             "raw_features": raw_features.get(ticker, {}),
         }
+        if is_held:
+            row["target_weight_pct"] = target_weights.get(ticker)
+            row["drift_pp"] = drift
         try:
             row["id"] = score_repo.insert_factor_score(row)
         except Exception as exc:  # noqa: BLE001
             log.warning("factor_score insert failed for %s: %s", ticker, exc)
         out[ticker] = row
     return out
+
+
+def _compute_drift(account_id: UUID, target_weights: dict[str, float]) -> dict[str, float]:
+    rows = position_repo.compute_account_drift(account_id)
+    drift: dict[str, float] = {}
+    for r in rows:
+        ticker = r["ticker"]
+        cur_w = r["current_weight_pct"]
+        if cur_w is None or ticker not in target_weights:
+            continue
+        drift[ticker] = float(cur_w) - target_weights[ticker]
+    return drift
+
+
+def _persist_target_weights(account_id: UUID, target_weights: dict[str, float]) -> None:
+    if not target_weights:
+        return
+    with get_db() as conn, conn.cursor() as cur:
+        for ticker, weight in target_weights.items():
+            cur.execute(
+                "UPDATE positions SET target_weight_pct = %s, updated_at = now() "
+                "WHERE account_id = %s AND ticker = %s",
+                (weight, str(account_id), ticker),
+            )
 
 
 GROUP_TO_SUBFACTORS = {

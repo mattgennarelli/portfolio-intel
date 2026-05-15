@@ -10,7 +10,12 @@ from ..config import get_settings
 
 def model_for(purpose: str) -> str:
     s = get_settings()
-    if purpose in {"news_classification", "event_materiality", "narrative_take_clustering"}:
+    if purpose in {
+        "news_classification",
+        "event_materiality",
+        "narrative_take_clustering",
+        "theme_classification",
+    }:
         return s.anthropic_model_haiku
     if purpose in {"tier1_event_triggered_thesis", "weekly_digest", "deep_disagreement_review"}:
         return s.anthropic_model_opus

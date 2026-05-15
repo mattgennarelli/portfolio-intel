@@ -1,6 +1,6 @@
 # Recommendation bucketing
 
-How `composite_zscore` becomes a recommendation bucket. See [factor-methodology.md](./factor-methodology.md) for how the composite is computed.
+How `composite_zscore` becomes a recommendation bucket. See [factor-methodology.md](./factor-methodology.md) for how the composite is computed and [ADR 011](../ADRs/011-computed-target-weights.md) for how target weights are derived.
 
 ## Buckets
 
@@ -8,9 +8,9 @@ How `composite_zscore` becomes a recommendation bucket. See [factor-methodology.
 |---|---|---|---|
 | `STRONG_BUY` | > +1.5 | not held | high |
 | `BUY` | +0.75 to +1.5 | not held | medium |
-| `ADD` | +0.25 to +0.75 | held, below target weight | medium |
-| `HOLD` | -0.25 to +0.25 | held, near target | low |
-| `TRIM` | -0.75 to -0.25 | held, above target weight | medium |
+| `ADD` | > +0.25 | held, current_weight < target_weight − 1pp | medium |
+| `HOLD` | -0.25 to +0.25, OR overweight winner | held | low |
+| `TRIM` | < -0.25 with drift ≥ 0, OR any z with current_weight > target_weight + 5pp | held | medium |
 | `SELL` | -1.5 to -0.75 | held | medium |
 | `STRONG_SELL` | < -1.5 | held | high |
 | `AVOID` | < -0.75 | not held | medium |
@@ -19,14 +19,40 @@ How `composite_zscore` becomes a recommendation bucket. See [factor-methodology.
 | `HEDGE_CANDIDATE` | (Phase 3) | held, sector concentration high | medium |
 | `OPTIONS_CANDIDATE` | (Phase 3) | flag for options strategy review | medium |
 
-## Position-state dependency
+## Held-vs-not-held vocabulary
 
-ADD and TRIM buckets depend on whether the user holds the position. The same composite z-score of +0.5 yields:
-- BUY if not held (open a new position)
-- ADD if held below target weight
-- HOLD if held near target weight (the buy thesis is already reflected in the position)
+The bucket vocabulary differs for held vs not-held tickers:
 
-This is computed at recommendation time using `positions.shares × prices_daily.close` ÷ account total equity vs `positions.target_weight_pct`.
+- **Not held:** STRONG_BUY / BUY / HOLD / AVOID. The system is recommending whether to open a position.
+- **Held:** STRONG_BUY / BUY / ADD / HOLD / TRIM / SELL / STRONG_SELL. The system is recommending what to do with the existing position.
+
+`HOLD` is the only bucket common to both: for not-held tickers it means "watch, do not open," for held tickers it means "size is right, conviction is neutral, no action."
+
+## Drift-aware ADD vs TRIM vs HOLD
+
+For held positions, the choice between ADD, HOLD, and TRIM depends on **drift_pp** — the gap between current weight and computed target weight. Target weights are derived from the user profile and per-ticker conviction (see [ADR 011](../ADRs/011-computed-target-weights.md)), so they move with composite z-score over time.
+
+```
+current_weight_pct = (shares × current_price) / account_total_equity × 100
+target_weight_pct  = compute_targets(user_profile, scored)[ticker]
+drift_pp           = current_weight_pct - target_weight_pct
+```
+
+Logic (held branch):
+
+| Conviction (z) | Drift_pp | Bucket | Reasoning |
+|---|---|---|---|
+| z > +0.75 | any | BUY | Strong positive signal; size will follow |
+| z ∈ (+0.25, +0.75] | drift < −1 | ADD | Underweight a high-conviction name |
+| z ∈ (+0.25, +0.75] | drift ≥ −1 | HOLD | At or above target; let the position run |
+| z ∈ [−0.25, +0.25] | drift ≤ +5 | HOLD | Neutral conviction, drift within tolerance |
+| z ∈ [−0.25, +0.25] | drift > +5 | TRIM | Drift exceeded cap, conviction not improving |
+| z ∈ [−0.75, −0.25) | drift ≥ 0 | TRIM | Negative conviction, position at or above target |
+| z ∈ [−0.75, −0.25) | drift < 0 | HOLD | Negative conviction but already underweight; wait |
+| z ∈ [−1.5, −0.75) | any | SELL | Conviction has materially deteriorated |
+| z < −1.5 | any | STRONG_SELL | Thesis likely broken |
+
+**Let winners run.** A position whose conviction keeps rising sees its target rise with it (see ADR 011), so price growth tracks the new target rather than triggering TRIM. TRIM only fires when **price growth has outrun conviction** (drift > +5pp at flat z) or when **conviction has dropped while the position held** (negative z at-or-above target).
 
 ## Confidence
 
