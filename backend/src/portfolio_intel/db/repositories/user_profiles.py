@@ -5,9 +5,26 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from datetime import date, datetime
+from decimal import Decimal
+
 from psycopg.types.json import Json
 
 from ..client import get_db
+
+
+def _json_safe(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    if isinstance(obj, Decimal):
+        return float(obj)
+    if isinstance(obj, UUID):
+        return str(obj)
+    return obj
 
 
 def get_profile(user_id: UUID) -> dict[str, Any] | None:
@@ -32,7 +49,7 @@ def upsert_profile(user_id: UUID, fields: dict[str, Any], reason: str | None = N
                     INSERT INTO user_profile_history (user_id, snapshot, reason)
                     VALUES (%s, %s, %s)
                     """,
-                    (str(user_id), Json(prior), reason),
+                    (str(user_id), Json(_json_safe(prior)), reason),
                 )
 
             allowed = {
@@ -40,6 +57,7 @@ def upsert_profile(user_id: UUID, fields: dict[str, Any], reason: str | None = N
                 "risk_tolerance",
                 "time_horizon",
                 "max_single_position_pct",
+                "max_etf_position_pct",
                 "max_sector_pct",
                 "max_industry_pct",
                 "constraints",

@@ -10,9 +10,25 @@ const COLOR_BY: Record<string, string> = {
   AVOID: "bg-accent-red/10 text-accent-red",
 };
 
-export function RecommendationBadge({ value }: { value: string }) {
+const ACTIONABLE = new Set(["STRONG_BUY", "BUY", "ADD", "TRIM", "SELL", "STRONG_SELL"]);
+
+function actionLabel(rec: string, shareDelta: number | null | undefined): string {
+  if (!ACTIONABLE.has(rec) || shareDelta == null) return rec;
+  const abs = Math.abs(shareDelta);
+  const shares = abs >= 10 ? abs.toFixed(0) : abs.toFixed(1);
+  return `${rec} ${shares} shares`;
+}
+
+export function RecommendationBadge({
+  value,
+  shareDelta,
+}: {
+  value: string;
+  shareDelta?: number | null;
+}) {
   const color = COLOR_BY[value] || "bg-white/5 text-text-muted";
+  const label = actionLabel(value, shareDelta);
   return (
-    <span className={`rounded px-2 py-0.5 font-mono text-xs ${color}`}>{value}</span>
+    <span className={`inline-block rounded px-2 py-0.5 font-mono text-xs ${color}`}>{label}</span>
   );
 }

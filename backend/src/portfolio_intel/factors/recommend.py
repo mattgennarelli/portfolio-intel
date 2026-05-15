@@ -7,47 +7,51 @@ from typing import Any
 from ..constants import CONFIDENCE_LOW_HIGH
 
 
+DRIFT_OVERWEIGHT_PP = 5.0
+DRIFT_UNDERWEIGHT_PP = -1.0
+
+
 def bucket_for_zscore(z: float | None, *, held: bool, drift_pp: float | None = None) -> str:
     """Assign a recommendation bucket from a composite z-score and position state.
 
     Args:
         z: composite z-score
         held: whether the user holds the position
-        drift_pp: per-account drift (current_weight_pct - target_weight_pct), positive = overweight
+        drift_pp: per-account drift (current_weight_pct - target_weight_pct), positive = overweight.
+            Target weights are computed (see ADR 011), so drift moves with conviction —
+            a winner whose z rises sees its target rise and drift stays small.
     """
     if z is None:
         return "WATCH"
 
-    if held:
+    if not held:
         if z > 1.5:
             return "STRONG_BUY"
         if z > 0.75:
             return "BUY"
-        if z > 0.25:
-            if drift_pp is not None and drift_pp >= 5.0:
-                return "HOLD"
-            return "ADD"
         if z > -0.25:
             return "HOLD"
-        if z > -0.75:
-            if drift_pp is not None and drift_pp >= 5.0:
-                return "TRIM"
-            return "TRIM"
-        if z > -1.5:
-            return "SELL"
-        return "STRONG_SELL"
+        return "AVOID"
 
     if z > 1.5:
         return "STRONG_BUY"
     if z > 0.75:
         return "BUY"
+    if z > 0.25:
+        if drift_pp is not None and drift_pp < DRIFT_UNDERWEIGHT_PP:
+            return "ADD"
+        return "HOLD"
     if z > -0.25:
+        if drift_pp is not None and drift_pp > DRIFT_OVERWEIGHT_PP:
+            return "TRIM"
         return "HOLD"
     if z > -0.75:
-        return "AVOID"
+        if drift_pp is not None and drift_pp < 0:
+            return "HOLD"
+        return "TRIM"
     if z > -1.5:
-        return "AVOID"
-    return "AVOID"
+        return "SELL"
+    return "STRONG_SELL"
 
 
 def confidence_from_factors(score: dict[str, Any]) -> float:

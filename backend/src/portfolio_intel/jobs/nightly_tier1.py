@@ -19,6 +19,7 @@ from ..events.detect import detect_all_for_ticker, coalesce_likely_drivers
 from ..events.cluster import update_cluster_driver
 from ..factors.score import score_universe
 from ..alerts.deliver import dispatch_alerts_for_day
+from ..portfolio.theme_classifier import classify as classify_theme
 from ..theses.generate import generate_thesis
 from ._common import dry_run, job_run
 
@@ -43,7 +44,25 @@ def main() -> None:
             state["records_processed"] = len(tickers)
             return
 
-        score_universe(tickers)
+        _ensure_themes_classified(tickers, state)
+
+        account_ids = {p["account_id"] for p in holdings}
+        if len(account_ids) == 1:
+            score_universe(
+                tickers,
+                held_tickers=set(tickers),
+                user_id=user_id,
+                account_id=next(iter(account_ids)),
+            )
+        else:
+            for acct_id in account_ids:
+                acct_tickers = sorted({p["ticker"] for p in holdings if p["account_id"] == acct_id})
+                score_universe(
+                    acct_tickers,
+                    held_tickers=set(acct_tickers),
+                    user_id=user_id,
+                    account_id=acct_id,
+                )
 
         all_events: list[dict] = []
         for p in holdings:
@@ -92,6 +111,20 @@ def main() -> None:
             state["metadata"]["alerts_sent"] = len(sent)
         except Exception as exc:  # noqa: BLE001
             state["errors"].append(f"alert dispatch: {exc}")
+
+
+def _ensure_themes_classified(tickers: list[str], state: dict) -> None:
+    """ADR 011 rev 5: lazy theme classification at tier-1 entry. No-op if cached."""
+    from ..db.repositories import tickers as ticker_repo
+
+    for ticker in tickers:
+        info = ticker_repo.get_ticker(ticker)
+        if info and info.get("theme_weights"):
+            continue
+        try:
+            classify_theme(ticker)
+        except Exception as exc:  # noqa: BLE001
+            state["errors"].append(f"{ticker} theme classify: {exc}")
 
 
 def _has_trigger(events: list[dict], ticker: str) -> bool:

@@ -7,9 +7,11 @@ Two interfaces:
 
 from __future__ import annotations
 
+import atexit
 from contextlib import contextmanager
 from functools import lru_cache
 from typing import Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 from psycopg_pool import ConnectionPool
@@ -18,15 +20,33 @@ from supabase import Client, create_client
 from ..config import get_settings
 
 
+def psycopg_conninfo(database_url: str) -> tuple[str, dict]:
+    """Return (conninfo, connect_kwargs) cleaned for psycopg.
+
+    Strips Prisma-style query params (e.g. ``pgbouncer=true``) that psycopg rejects,
+    and disables prepared statements when pgbouncer transaction pooling is in use.
+    """
+    parts = urlsplit(database_url)
+    pgbouncer = "pgbouncer=true" in (parts.query or "")
+    conninfo = urlunsplit(parts._replace(query=""))
+    kwargs: dict = {"row_factory": psycopg.rows.dict_row}
+    if pgbouncer:
+        kwargs["prepare_threshold"] = None
+    return conninfo, kwargs
+
+
 @lru_cache(maxsize=1)
 def _pool() -> ConnectionPool:
     settings = get_settings()
-    return ConnectionPool(
-        conninfo=settings.database_url,
+    conninfo, kwargs = psycopg_conninfo(settings.database_url)
+    pool = ConnectionPool(
+        conninfo=conninfo,
         min_size=1,
         max_size=10,
-        kwargs={"row_factory": psycopg.rows.dict_row},
+        kwargs=kwargs,
     )
+    atexit.register(pool.close)
+    return pool
 
 
 @contextmanager

@@ -73,6 +73,11 @@ phase2 = [
 portfolio-seed-universe = "portfolio_intel.scripts_entry:seed_universe"
 portfolio-backfill-prices = "portfolio_intel.scripts_entry:backfill_prices"
 portfolio-shadow-validate = "portfolio_intel.scripts_entry:run_shadow_validation"
+portfolio-score-etfs = "portfolio_intel.scripts_entry:score_etfs_cmd"
+portfolio-score-universe = "portfolio_intel.scripts_entry:score_universe_cmd"
+portfolio-backfill-fundamentals = "portfolio_intel.scripts_entry:backfill_fundamentals"
+portfolio-enrich-universe = "portfolio_intel.scripts_entry:enrich_universe"
+portfolio-snapshot-analyst = "portfolio_intel.scripts_entry:snapshot_analyst"
 portfolio-nightly-tier1 = "portfolio_intel.jobs.nightly_tier1:main"
 portfolio-universe-scan = "portfolio_intel.jobs.universe_scan:main"
 

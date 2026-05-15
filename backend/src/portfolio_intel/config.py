@@ -9,7 +9,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-ENV_PATH = REPO_ROOT.parent / ".env"
+ENV_PATH = REPO_ROOT / ".env"
 
 
 class Settings(BaseSettings):

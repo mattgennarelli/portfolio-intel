@@ -29,14 +29,14 @@ def assemble_messages_with_cache(
     dynamic_context: str,
     instruction: str,
 ) -> list[dict[str, Any]]:
-    """Assemble user-side content blocks: cached static, then dynamic, then instruction."""
-    return [
-        {
-            "role": "user",
-            "content": [
-                user_text_block(cached_static_context, cache=True),
-                user_text_block(dynamic_context, cache=False),
-                user_text_block(instruction, cache=False),
-            ],
-        }
-    ]
+    """Assemble user-side content blocks: cached static, then dynamic, then instruction.
+
+    Empty blocks are dropped — Anthropic rejects cache_control on empty text.
+    """
+    content: list[dict[str, Any]] = []
+    if cached_static_context:
+        content.append(user_text_block(cached_static_context, cache=True))
+    if dynamic_context:
+        content.append(user_text_block(dynamic_context, cache=False))
+    content.append(user_text_block(instruction, cache=False))
+    return [{"role": "user", "content": content}]

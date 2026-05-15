@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -12,9 +13,41 @@ from pydantic import BaseModel
 
 from ...db.repositories import positions as position_repo
 from ...db.repositories import theses as thesis_repo
+from ...db.repositories import tickers as ticker_repo
 from ..deps import CurrentUserId
 
+log = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _ensure_ticker(ticker: str) -> None:
+    """Bootstrap a tickers row via yfinance if not already present.
+
+    positions.ticker has a FK to tickers.ticker, so adding a brand-new symbol
+    requires a tickers row to exist first.
+    """
+    if ticker_repo.get_ticker(ticker) is not None:
+        return
+    import yfinance as yf
+
+    try:
+        info = yf.Ticker(ticker).info or {}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("yfinance info fetch failed for %s: %s", ticker, exc)
+        info = {}
+    name = info.get("longName") or info.get("shortName")
+    quote_type = info.get("quoteType")
+    if not name and not quote_type:
+        raise HTTPException(status_code=400, detail=f"unknown ticker: {ticker}")
+    ticker_repo.upsert_ticker(
+        ticker,
+        name=name,
+        sector=info.get("sector"),
+        industry=info.get("industry"),
+        market_cap_value=info.get("marketCap"),
+        is_etf=quote_type == "ETF",
+        in_universe=True,
+    )
 
 
 class PositionUpsert(BaseModel):
@@ -45,9 +78,11 @@ def get_holding(ticker: str, user_id: CurrentUserId) -> dict[str, Any]:
 
 @router.post("")
 def upsert_holding(payload: PositionUpsert, user_id: CurrentUserId) -> dict[str, str]:
+    ticker = payload.ticker.upper()
+    _ensure_ticker(ticker)
     position_repo.upsert_position(
         account_id=payload.account_id,
-        ticker=payload.ticker.upper(),
+        ticker=ticker,
         shares=payload.shares,
         cost_basis=payload.cost_basis,
         acquired_at=payload.acquired_at,
@@ -55,6 +90,31 @@ def upsert_holding(payload: PositionUpsert, user_id: CurrentUserId) -> dict[str,
         notes=payload.notes,
     )
     return {"status": "ok"}
+
+
+class SellPayload(BaseModel):
+    account_id: UUID
+    ticker: str
+    shares_sold: Decimal
+    sell_price: Decimal | None = None
+
+
+@router.post("/sell")
+def sell_holding(payload: SellPayload, user_id: CurrentUserId) -> dict[str, Any]:
+    try:
+        row = position_repo.sell_position(
+            account_id=payload.account_id,
+            ticker=payload.ticker.upper(),
+            shares_sold=payload.shares_sold,
+            sell_price=payload.sell_price,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "status": "ok",
+        "shares": float(row["shares"]),
+        "realized_gain": float(row["realized_gain"]),
+    }
 
 
 @router.delete("/{position_id}")

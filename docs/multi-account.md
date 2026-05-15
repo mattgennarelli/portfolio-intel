@@ -40,14 +40,28 @@ Each user can have multiple accounts. v0 has one (Roth IRA). Phase 1.5 adds join
 
 ## Per-account target weights
 
-`positions.target_weight_pct` is set per account. The sum across positions in an account should equal 100% (or less, with cash as the remainder). Drift is computed:
+`positions.target_weight_pct` is **computed** per account from the user profile + per-ticker conviction (see [ADR 011](../ADRs/011-computed-target-weights.md)). It is not user-entered. The column on `positions` is a derived cache, refreshed on each factor score recompute.
+
+Inputs to the target weight calculation:
+- `user_profiles.risk_tolerance` — widens or narrows the conviction tilt band
+- `user_profiles.themes` — sector multipliers (e.g. `{"semiconductors": 1.3}`)
+- `user_profiles.max_single_position_pct` — per-position cap
+- `user_profiles.max_sector_pct` — per-sector cap
+- `user_profiles.constraints` — exclusion list (e.g. tobacco, fossil fuels)
+- `factor_scores.composite_zscore` — per-ticker conviction
+- `user_ticker_overrides.position_size_override` — manual escape hatch (forced weight)
+
+Drift is computed against the conviction-aware target:
 
 ```
 current_weight_pct = (shares × current_price) / account_total_equity × 100
-drift_pp = current_weight_pct - target_weight_pct
+target_weight_pct  = compute_targets(user_profile, scored)[ticker]   # derived
+drift_pp           = current_weight_pct - target_weight_pct
 ```
 
 A `drift_alert` event fires when `|drift_pp| > 5`.
+
+Because target_weight moves with conviction, a position whose composite z-score keeps rising sees its target rise with it — drift stays small even as the position grows. This is intentional: it lets winners run without false TRIM signals.
 
 ## Cross-account aggregation
 

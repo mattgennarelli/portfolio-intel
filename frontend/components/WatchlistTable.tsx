@@ -21,7 +21,7 @@ export function WatchlistTable({ items }: { items: any[] }) {
           {items.map((it) => (
             <tr key={`${it.user_id}:${it.account_id}:${it.ticker}`} className="border-t border-white/5">
               <td className="px-3 py-2 font-mono">
-                <Link href={`/thesis/${it.ticker}`} className="hover:text-accent-blue">
+                <Link href={`/universe/${it.ticker}`} className="hover:text-accent-blue">
                   {it.ticker}
                 </Link>
               </td>

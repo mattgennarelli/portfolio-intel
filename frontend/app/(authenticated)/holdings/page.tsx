@@ -1,19 +1,27 @@
-import { HoldingsTable } from "@/components/HoldingsTable";
-import { listHoldings } from "@/lib/api";
+import { HoldingsView } from "@/components/HoldingsView";
+import { getPortfolioSnapshot } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
 export default async function HoldingsPage() {
-  const holdings = await listHoldings().catch(() => []);
+  const snapshot = await getPortfolioSnapshot().catch(() => null);
+  if (!snapshot || !snapshot.positions?.length) {
+    return (
+      <div>
+        <h1 className="text-xl font-semibold">Holdings</h1>
+        <p className="mt-2 text-sm text-text-muted">No positions.</p>
+      </div>
+    );
+  }
+
   return (
     <div>
       <h1 className="text-xl font-semibold">Holdings</h1>
       <p className="mt-1 text-sm text-text-muted">
-        Tier 1 — multi-account aware. Drift and recommendation changes appear here.
+        Target weights are absolute (ADR 011 rev 5). A target sum &lt; 100% surfaces cash headroom;
+        &gt; 100% means rotate out of the lowest-conviction names.
       </p>
-      <div className="mt-6">
-        <HoldingsTable holdings={holdings} />
-      </div>
+      <HoldingsView snapshot={snapshot} />
     </div>
   );
 }
