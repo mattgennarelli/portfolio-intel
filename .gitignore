@@ -105,3 +105,6 @@ batch_outputs/
 SCRATCH.md
 NOTES_LOCAL.md
 local_*.md
+
+# Claude Code local state
+.claude/
