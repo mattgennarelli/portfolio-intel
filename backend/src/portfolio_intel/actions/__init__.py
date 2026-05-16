@@ -17,6 +17,8 @@ Triggers (in priority order):
   7. ``slot_gap``              — slot under-filled and no specific overflow
 """
 
+from .service import AdvisorView, build_advisor_view
+from .state import dedupe_key, merge_proposals
 from .types import (
     Action,
     ActionKind,
@@ -27,6 +29,10 @@ from .types import (
 __all__ = [
     "Action",
     "ActionKind",
+    "AdvisorView",
     "Trigger",
+    "build_advisor_view",
+    "dedupe_key",
+    "merge_proposals",
     "propose_actions",
 ]

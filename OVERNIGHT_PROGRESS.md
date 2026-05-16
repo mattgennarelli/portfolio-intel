@@ -115,3 +115,13 @@ Budget guard: lazy module is structured so the LLM call is only reachable from `
 
 Test suite: 123 passed, 1 skipped. Layer 7 committed.
 
+### 2026-05-16 00:19 EDT — Layer 8: Action persistence + memory
+New code:
+- Migration `0008_action_state.sql` (additive, IF NOT EXISTS): new table tracking proposed actions with state machine (suggested → acted/dismissed/snoozed). Unique on (user_id, dedupe_key) so re-proposals update in place. Indexes on user+state and ticker.
+- `portfolio_intel/actions/state.py` — pure `dedupe_key(action)` + `merge_proposals(proposals, existing)`. Decides insert/update/stale + suppresses re-surfacing of acted/dismissed/actively-snoozed proposals. Tested in isolation (no DB).
+- `db/repositories/action_state.py` — psycopg wrapper: list_for_user, upsert_from_action (with ON CONFLICT state-preservation so acted/dismissed never get clobbered), mark_state (state transitions), mark_stale (auto-clear of no-longer-proposed rows).
+- `actions/service.py` — `build_advisor_view(user_id)` is the single-call API surface. Runs the full pipeline: regime → composition → fill → diff → actions → persist → return `AdvisorView`. Soft-fails persistence so the API still works if migration hasn't run yet.
+- 10 unit tests for state module cover: dedup key shape, insert/update/stale decisions, suppression of terminal+active-snooze states, expired-snooze re-surfacing.
+
+Test suite: 133 passed, 1 skipped. Layer 8 committed.
+
