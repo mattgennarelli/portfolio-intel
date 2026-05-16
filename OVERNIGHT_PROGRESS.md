@@ -71,3 +71,11 @@ New module `portfolio_intel/composition/`:
 
 Test suite: 76 passed, 1 skipped. Layer 3 committed.
 
+### 2026-05-15 23:42 EDT — Layer 4: Slot-filling categorizer
+New module `portfolio_intel/slotting/`:
+- `rank.py` — pure category rankers (broad_core / sector_growth / individual_core / individual_upside / defensive). Each returns a list of `SlotPick` dataclasses with rank, ticker, composite z, reasoning.
+- `service.py` — `fill_composition(spec, user_id)` pulls one universe-wide factor_scores+tickers join, dispatches each slot to its ranker. Held tickers loaded separately for the diff engine. Used-ticker exclusion prevents the same ticker filling two slots.
+- 11 unit tests cover: canonical broad ETF preference (VTI > SPY even when z lower), sector hint match, large/mega-only filter for individual_core, growth+momentum weighting for upside, defensive canonical-ETF-first then sector fallback, end-to-end fill_composition with no duplicates.
+
+Test suite: 87 passed, 1 skipped. Layer 4 committed.
+
