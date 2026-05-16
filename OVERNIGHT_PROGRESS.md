@@ -88,3 +88,19 @@ New module `portfolio_intel/diff/`:
 
 Test suite: 100 passed, 1 skipped. Layer 5 committed.
 
+### 2026-05-16 00:02 EDT — Layer 6: Action trigger gate
+New module `portfolio_intel/actions/`:
+- `types.py` — pure `propose_actions(model, diff, regime, holdings, cash_weight_pct)` returns priority-sorted list of `Action`s.
+- Seven trigger functions covering the six triggers from the plan + a slot-gap fallback:
+  - `thesis_collapse` (z <= -1.5 → full SELL, priority 10 — supersedes other actions for the same ticker)
+  - `misfit_disposal` (holding maps to no slot → SELL, priority 30)
+  - `sector_downturn` (held in bottom-bucket sector with z <= -0.5 → TRIM 50%, priority 20)
+  - `regime_shift` (defensive regime + risk_weight >= 30% → portfolio-wide REDUCE_RISK, priority 15)
+  - `composition_overweight` (slot current > target × 1.5 → TRIM weakest-z member, priority 40)
+  - `cash_deployment` (cash overflow + slot gap → DEPLOY_CASH on the picked ticker, priority 25)
+  - `slot_gap` (gap with no cash overflow → BUY the slot's top pick, priority 50)
+- Each action carries: kind, trigger, ticker, target_slot_kind, magnitude_pct (signed), narrative, alternatives, priority.
+- 13 unit tests cover: each trigger fires correctly, thesis collapse supersedes other actions, neutral regime suppresses regime_shift, deploy_cash vs buy decision, weakest-z trim target, priority ordering, no-action when portfolio matches model, jsonable output.
+
+Test suite: 113 passed, 1 skipped. Layer 6 committed.
+
