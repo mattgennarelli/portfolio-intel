@@ -104,3 +104,14 @@ New module `portfolio_intel/actions/`:
 
 Test suite: 113 passed, 1 skipped. Layer 6 committed.
 
+### 2026-05-16 00:11 EDT — Layer 7: Universe-wide lazy thesis
+New module `portfolio_intel/theses/lazy.py`:
+- `describe(ticker, meta, score)` — pure deterministic. Builds a `ThesisView` with a "what this is" lead (ETF mandate or stock company description), a stance (STRONG_BUY → STRONG_AVOID from composite z), and factor reasoning from the top-2 |z| factor groups. Used everywhere a ticker can surface without paying for LLM.
+- `get_or_describe(ticker, user_id)` — DB-aware. Returns cached current thesis if any (with the deterministic lead prepended); otherwise returns the deterministic view. Never calls LLM.
+- `get_or_generate(ticker, user_id, account_id)` — DB-aware. Returns cached if present, otherwise generates ONE thesis via the existing `generate_thesis` flow. Gated for action-surface only — no bulk paths.
+- 10 unit tests cover: lead generation for ETFs (sector + diversified), large-cap / mega-cap stock leads, stance table from z, factor reasoning picks strongest |z| signals, no-score fallback, jsonable serialization, pure-function safety.
+
+Budget guard: lazy module is structured so the LLM call is only reachable from `get_or_generate`, and the API integration in layer 9 will only call it on explicit "tell me more" user actions. No nightly bulk regeneration.
+
+Test suite: 123 passed, 1 skipped. Layer 7 committed.
+
