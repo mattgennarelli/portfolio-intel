@@ -52,3 +52,13 @@ Baseline tests: 55 passed, 1 skipped (eval fixture), 1 deprecation warning. Read
 - Action layer **does not call LLMs** in v1 — it's deterministic. LLM only enters via lazy thesis.
 - Lazy thesis caps: max 1 LLM call per request, no batch jobs. Budget guard via existing `llm/cost_tracker.py`.
 
+### 2026-05-15 23:32 EDT — Layer 2: Market/regime context
+New module `portfolio_intel/regime/`:
+- `signals.py` — pure deterministic classifier. Inputs: SPY + sector ETF DataFrames. Outputs: `RegimeSnapshot` (broad_trend up/neutral/down, vol_regime low/normal/high, regime label risk_on/neutral/defensive, sector momentum ranking with top/mid/bottom buckets).
+- `service.py` — DB glue. `build_regime_snapshot()` reads from `prices_daily`; `get_regime_snapshot()` memoizes per-day for request paths.
+- 9 unit tests cover: classifier truth table, uptrend → risk_on, downtrend → defensive, sector ranking, default-when-empty, serialization shape, insufficient-history fallback. All pass.
+
+Wide bucket thresholds (VOL_HIGH_RATIO=1.30, BROAD_NEUTRAL_BAND=2%) — intentional to keep the regime stable day-to-day. Will tune in shadow validation later.
+
+Test suite: 64 passed, 1 skipped. Layer 2 committed.
+
