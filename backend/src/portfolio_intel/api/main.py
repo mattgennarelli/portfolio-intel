@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .routes import (
+    advisor,
     alerts,
     chat,
     events,
@@ -49,3 +50,4 @@ app.include_router(profile.router, prefix="/profile", tags=["profile"])
 app.include_router(chat.router, prefix="/chat", tags=["chat"])
 app.include_router(scenarios.router, prefix="/scenarios", tags=["scenarios"])
 app.include_router(transactions.router, prefix="/transactions", tags=["transactions"])
+app.include_router(advisor.router, prefix="/advisor", tags=["advisor"])

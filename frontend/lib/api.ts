@@ -46,6 +46,16 @@ export const createTransaction = (body: {
 }) => apiFetch("/transactions", { method: "POST", body });
 export const listTransactions = (accountId: string, limit = 500) =>
   apiFetch(`/transactions?account_id=${accountId}&limit=${limit}`);
+export const getCandidates = (
+  opts: { limit?: number; asset?: "stock" | "etf"; themeFilter?: boolean } = {},
+) => {
+  const p = new URLSearchParams();
+  if (opts.limit) p.set("limit", String(opts.limit));
+  if (opts.asset) p.set("asset", opts.asset);
+  if (opts.themeFilter !== undefined) p.set("theme_filter", String(opts.themeFilter));
+  const qs = p.toString();
+  return apiFetch(`/portfolio/candidates${qs ? `?${qs}` : ""}`);
+};
 export const getThesis = (ticker: string) => apiFetch(`/theses/${ticker}`);
 export const getThesisHistory = (ticker: string) => apiFetch(`/theses/${ticker}/history`);
 export const listWatchlist = () => apiFetch("/watchlist");
@@ -60,3 +70,20 @@ export const getTickerDetail = (ticker: string) => apiFetch(`/universe/${ticker}
 export const getTickerAnomalies = (ticker: string) => apiFetch(`/universe/${ticker}/anomalies`);
 export const listEvents = () => apiFetch("/events");
 export const listAlerts = () => apiFetch("/alerts");
+
+// PM Advisor — see backend/src/portfolio_intel/api/routes/advisor.py
+export const getAdvisorView = (accountId?: string) =>
+  apiFetch(`/advisor/view${accountId ? `?account_id=${accountId}` : ""}`);
+export const getAdvisorThesis = (ticker: string) =>
+  apiFetch(`/advisor/thesis/${encodeURIComponent(ticker)}`);
+export const generateAdvisorThesis = (ticker: string, accountId: string, triggerReason?: string) =>
+  apiFetch(`/advisor/thesis/${encodeURIComponent(ticker)}/generate`, {
+    method: "POST",
+    body: { account_id: accountId, trigger_reason: triggerReason ?? null },
+  });
+export const updateActionState = (
+  actionId: string,
+  body: { state: "acted" | "dismissed" | "snoozed" | "suggested"; snooze_days?: number },
+) => apiFetch(`/advisor/actions/${actionId}/state`, { method: "POST", body });
+export const listAdvisorActions = (includeTerminal = false) =>
+  apiFetch(`/advisor/actions${includeTerminal ? "?include_terminal=true" : ""}`);

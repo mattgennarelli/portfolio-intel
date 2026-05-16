@@ -1,5 +1,57 @@
 # Overnight progress log — 2026-05-15 → 2026-05-16
 
+## TL;DR — morning summary
+
+All 9 layers of the PM Advisor redesign landed overnight. Every layer
+committed as its own commit. Test suite went from 55 → 133 passing
+(78 new tests, all green). `npm run typecheck` on the frontend is clean.
+**No LLM calls were made during the build** (deterministic test path),
+so cost spend for the night is $0 — well under the $5 soft target.
+**Nothing was pushed.**
+
+### What you can do right now
+- `cd backend && source .venv/bin/activate && python -m pytest -q` → 133 passed, 1 skipped.
+- Apply migration `0008_action_state.sql` against Supabase (additive, IF NOT EXISTS — safe to re-run).
+- Start the dev servers as usual. Open **`/advisor`** in the frontend for the new Whoop-style view. **`/holdings` still works unchanged** as the inspect tier.
+- Try a ticker click on the new view — the thesis drawer leads with "what this is", shows stance + factor reasoning deterministically, and offers a single "Generate full thesis" opt-in button if you want the LLM thesis.
+
+### What changed at a glance
+| Layer | Module | New unit tests | Cost |
+|---|---|---|---|
+| 1 | audit notes only | 0 | $0 |
+| 2 | `regime/` (signals + service) | 9 | $0 |
+| 3 | `composition/` (framework) | 12 | $0 |
+| 4 | `slotting/` (rank + service) | 11 | $0 |
+| 5 | `diff/` (engine) | 13 | $0 |
+| 6 | `actions/types.py` (triggers) | 13 | $0 |
+| 7 | `theses/lazy.py` | 10 | $0 |
+| 8 | `actions/state.py`, `db/migrations/0008…`, `db/repositories/action_state.py`, `actions/service.py` | 10 | $0 |
+| 9 | `api/routes/advisor.py`, `frontend/components/AdvisorView.tsx`, `frontend/app/(authenticated)/advisor/page.tsx`, nav update | — | $0 |
+| **Total** | — | **78** | **$0** |
+
+### Key architectural choices made overnight (call out if you'd revisit)
+1. **Coexistence, not replacement** — `target_weights.py` + `/holdings` page stayed intact. The advisor lives at `/advisor`. You decide later when to promote it from "primary" view to "only" view.
+2. **Migration is additive only** — `0008_action_state.sql` is `CREATE TABLE IF NOT EXISTS`. Nothing destructive. The advisor service soft-fails persistence if the migration isn't applied — read path still works.
+3. **LLM strictly opt-in** — only `get_or_generate` reaches the LLM, and it's only callable from `POST /advisor/thesis/{ticker}/generate`. No bulk paths, no nightly job extension.
+4. **Pure-first design** — every layer has a pure-function core (no DB, no LLM) that's the tested surface. DB/LLM glue is thin wrappers around the pure core. Makes shadow validation straightforward when you're ready.
+5. **Wide bucket thresholds** — regime classification + action triggers use intentionally conservative thresholds (VOL_HIGH_RATIO=1.30, THESIS_COLLAPSE_Z=-1.5, GAP_MIN_SHORTFALL_PCT=3) to avoid day-to-day flicker. Tune these once you have a few days of real shadow output.
+
+### Things deferred (matching `docs/pm-advisor-redesign.md`'s "Deferred" section)
+- **Composition snapshots table** — composition changes day-to-day from regime shifts. Right now we only persist the resulting actions, not the composition history. Add `composition_snapshots` next if you want "your model shifted because regime turned defensive on 2026-05-20".
+- **Chat narration via LLM** — the AdvisorView narrates deterministically ("X actions on the board. Top: …"). Hooking the existing `/chat` endpoint into the advisor context would let you ask "why are you bearish on Energy?" — straightforward extension, not done.
+- **Trade-trigger threshold calibration** — thresholds are sensible defaults, not validated. Shadow run for a few days first.
+- **Multi-account composition** — single-account today. Cross-account aggregation is a later phase.
+- **Existing `target_weights.py` removal** — still feeding the old holdings page. When you want to retire it, that's a separate PR.
+
+### What to verify in the morning
+- `git log --oneline main -10` shows 9 new commits (one per layer + audit).
+- `python -m pytest -q` is green.
+- `npm run typecheck` is green.
+- Open `/advisor`. If the page errors out with "advisor build failed", check that factor scores exist for SPY + sector ETFs (the regime layer needs them).
+- The migration file is uncommitted intentionally as part of layer 8 commit — review and apply when you're ready.
+
+---
+
 Working through the PM Advisor redesign per `docs/pm-advisor-redesign.md`.
 Each section logs: timestamp · what · result · commit hash if applicable.
 
@@ -124,4 +176,29 @@ New code:
 - 10 unit tests for state module cover: dedup key shape, insert/update/stale decisions, suppression of terminal+active-snooze states, expired-snooze re-surfacing.
 
 Test suite: 133 passed, 1 skipped. Layer 8 committed.
+
+### 2026-05-16 00:28 EDT — Layer 9: Chatbot-first interface scaffolding
+Backend:
+- `api/routes/advisor.py` — five endpoints mounted under `/advisor`:
+  - `GET /view` — single round-trip pipeline (`build_advisor_view`).
+  - `GET /thesis/{ticker}` — lazy thesis, deterministic-only (no LLM).
+  - `POST /thesis/{ticker}/generate` — opt-in single-LLM-call generation.
+  - `POST /actions/{id}/state` — state transitions (acted/dismissed/snoozed).
+  - `GET /actions` — list persisted action_state rows.
+- Wired into `api/main.py`. Verified all routes mount cleanly.
+
+Frontend:
+- `frontend/lib/api.ts` — five new client helpers.
+- `frontend/app/(authenticated)/layout.tsx` — added "PM Advisor" as the FIRST nav item (existing Holdings/Universe/etc. remain).
+- `frontend/app/(authenticated)/advisor/page.tsx` — server component fetches advisor view; fails open with a clear error if backend can't build.
+- `frontend/components/AdvisorView.tsx` — client component renders:
+  - One-line portfolio health (value + regime + cash) + dynamic narration sentence.
+  - Action chip list with kind-colored badges, narrative, alternatives, and acted/snooze/dismiss buttons that hit `/advisor/actions/{id}/state`.
+  - Model composition grid (each slot with rationale + clickable picks).
+  - Slide-out thesis drawer — opens on any clickable ticker. Shows the deterministic "what this is" lead, stance, factor reasoning. Surfaces a single-LLM-call "Generate full thesis" button (opt-in only).
+- `npm run typecheck` passes cleanly.
+
+Existing dashboard untouched. Roundtrip plan: open `/advisor` to see the new view, `/holdings` still renders the original ADR-011 target-weights view.
+
+Test suite: 133 passed, 1 skipped. Layer 9 committed.
 

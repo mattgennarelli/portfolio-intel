@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const NAV = [
+  { href: "/advisor", label: "PM Advisor" },
   { href: "/holdings", label: "Holdings" },
   { href: "/transactions", label: "Transactions" },
   { href: "/watchlist", label: "Watchlist" },
