@@ -79,3 +79,12 @@ New module `portfolio_intel/slotting/`:
 
 Test suite: 87 passed, 1 skipped. Layer 4 committed.
 
+### 2026-05-15 23:48 EDT — Layer 5: Diff engine
+New module `portfolio_intel/diff/`:
+- `engine.py` — pure `diff_portfolio(model, holdings)` returns `DiffReport(gaps, misfits, overlaps, holding_fits)`.
+- Classification rules: BROAD_CORE tickers → broad_core; canonical defensive ETFs → defensive; ETF whose sector matches a hint → sector_growth; large/mega stock → individual_core; mid/small → individual_upside; defensive-sector → defensive; ETF with no hint match falls back to sector_growth catch-all. User-excluded sectors short-circuit to misfit.
+- Gap detection: a slot is "under-filled" when current weight < 50% of target (UNDERFILL_RATIO). Gaps carry the recommended picks AND any tickers already partially in the slot so the action layer can decide between "add to existing" vs "buy new".
+- 13 unit tests cover: each classification rule, empty portfolio → all slots gap, overlaps when properly filled, misfit on excluded sector, underfill threshold, jsonable serialization.
+
+Test suite: 100 passed, 1 skipped. Layer 5 committed.
+
