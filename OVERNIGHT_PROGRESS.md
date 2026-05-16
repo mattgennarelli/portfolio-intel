@@ -62,3 +62,12 @@ Wide bucket thresholds (VOL_HIGH_RATIO=1.30, BROAD_NEUTRAL_BAND=2%) — intentio
 
 Test suite: 64 passed, 1 skipped. Layer 2 committed.
 
+### 2026-05-15 23:36 EDT — Layer 3: Composition framework
+New module `portfolio_intel/composition/`:
+- `framework.py` — pure `(profile, regime) → CompositionSpec` function. Six slot kinds: broad_core, sector_growth, individual_core, individual_upside, defensive, cash.
+- RT-curve lookup table (rt=1 → 75% broad + 5% sector; rt=5 → 60/25 default; rt=10 → 35% broad + heavy individual). Regime overlays (risk_on tilts to sector+upside; defensive moves to cash+defensive). Horizon overlays (long → equity, short → cash).
+- Sector hint selection: user themes that align with top-momentum sectors get first pick, then plain top-momentum sectors, then mid; excluded sectors filtered out.
+- 12 unit tests cover: blank profile defaults, RT monotonicity, regime shifts, theme-driven sector preference, exclusion constraints, invariant that all slot weights sum to 100 ± 0.5 across full RT × regime × horizon grid.
+
+Test suite: 76 passed, 1 skipped. Layer 3 committed.
+
