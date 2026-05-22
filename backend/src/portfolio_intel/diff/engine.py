@@ -147,9 +147,13 @@ def classify_holding(
       1. Ticker is a canonical broad-market ETF (BROAD_CORE_TICKERS) → broad_core.
       2. Ticker is a canonical defensive ETF (DEFENSIVE_ETFS) → defensive
          (only if the spec has a defensive slot).
-      3. Holding is an ETF whose sector matches one of the spec's sector_growth
-         hints → sector_growth.
-      4. Holding is in a defensive sector with a defensive slot present → defensive.
+      3. Holding is an ETF whose sector matches a spec sector_growth hint,
+         either via ``tickers.sector`` or via the canonical ``SECTOR_ETF_MAP`` —
+         the latter catches SPDR sector ETFs whose `sector` column is null.
+      4. Holding is an ETF in a defensive sector with a defensive slot present
+         → defensive. Stocks NEVER land in the defensive slot via this rule:
+         a single name in the Utilities/Staples sector isn't defensive in the
+         portfolio-construction sense — only low-vol / dividend ETFs are.
       5. Holding is a stock with large/mega market cap → individual_core
          (only if the spec has an individual_core slot).
       6. Holding is a stock with mid/small cap → individual_upside
@@ -158,6 +162,8 @@ def classify_holding(
 
     Excluded sectors short-circuit to misfit even if otherwise classifiable.
     """
+    from ..constants import SECTOR_ETF_MAP
+
     ticker = str(holding.get("ticker") or "").upper()
     is_etf = bool(holding.get("is_etf"))
     sector = str(holding.get("sector") or "")
@@ -165,7 +171,17 @@ def classify_holding(
     excluded_sectors = excluded_sectors or set()
 
     slot_kinds = {s.kind for s in slots}
-    sector_hints = {(s.sector_hint or "").strip().lower() for s in slots if s.kind == "sector_growth" and s.sector_hint}
+    sector_hints_by_sector = {
+        (s.sector_hint or ""): s.sector_hint
+        for s in slots if s.kind == "sector_growth" and s.sector_hint
+    }
+    sector_hints_lower = {k.strip().lower(): k for k in sector_hints_by_sector if k}
+    # Canonical SPDR ticker → sector name, restricted to hints we actually have.
+    canonical_ticker_to_sector = {
+        SECTOR_ETF_MAP[sec].upper(): sec
+        for sec in sector_hints_by_sector
+        if sec in SECTOR_ETF_MAP
+    }
 
     if sector and sector in excluded_sectors:
         return None, f"sector '{sector}' is in user-excluded constraints"
@@ -178,11 +194,13 @@ def classify_holding(
     if ticker in DEFENSIVE_ETFS and "defensive" in slot_kinds:
         return "defensive", "canonical defensive ETF"
 
-    if is_etf and sector and sector.lower() in sector_hints:
-        return "sector_growth", f"ETF aligned with sector hint '{sector}'"
-
-    if sector in DEFENSIVE_SECTORS and "defensive" in slot_kinds:
-        return "defensive", f"defensive sector ({sector})"
+    if is_etf:
+        if sector and sector.lower() in sector_hints_lower:
+            return "sector_growth", f"ETF aligned with sector hint '{sector}'"
+        if ticker in canonical_ticker_to_sector:
+            return "sector_growth", f"canonical SPDR ETF for {canonical_ticker_to_sector[ticker]}"
+        if sector in DEFENSIVE_SECTORS and "defensive" in slot_kinds:
+            return "defensive", f"defensive-sector ETF ({sector})"
 
     if not is_etf and bucket in {"mega", "large"} and "individual_core" in slot_kinds:
         return "individual_core", f"{bucket}-cap stock"

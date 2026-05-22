@@ -121,12 +121,26 @@ def rank_for_sector_growth(
 ) -> list[SlotPick]:
     """Pick the highest-z ETFs whose sector matches the hint (case-insensitive).
 
+    Match rules (any of the below qualifies):
+      1. ``tickers.sector`` field matches the hint (some ETFs have this populated).
+      2. Ticker is the canonical SPDR for that sector per ``SECTOR_ETF_MAP``.
+         This catches XLK/XLE/XLF/etc. whose ``sector`` column is null in our
+         `tickers` table — a data-hygiene issue that we route around in code.
+
     If ``sector_hint`` is None, falls back to highest-z ETFs irrespective of sector.
     """
+    # Local import keeps this module DB-free for unit tests.
+    from ..constants import SECTOR_ETF_MAP
+
     etfs = [r for r in candidates if _is_etf(r)]
     if sector_hint:
         h = sector_hint.strip().lower()
-        matches = [r for r in etfs if str(r.get("sector") or "").strip().lower() == h]
+        canonical_etf_ticker = SECTOR_ETF_MAP.get(sector_hint)
+        matches = [
+            r for r in etfs
+            if str(r.get("sector") or "").strip().lower() == h
+            or (canonical_etf_ticker and (r.get("ticker") or "").upper() == canonical_etf_ticker.upper())
+        ]
     else:
         matches = list(etfs)
     matches.sort(key=_z, reverse=True)
