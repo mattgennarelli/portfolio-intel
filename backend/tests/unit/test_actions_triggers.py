@@ -198,6 +198,26 @@ def test_slot_gap_becomes_buy_when_no_cash_overflow():
     assert all(a.kind == ActionKind.BUY for a in buys)
 
 
+def test_trim_magnitude_never_exceeds_holding_weight():
+    """Regression: composition_overweight was recommending trims larger than the
+    user's actual position size. A 7% position can't be trimmed by 22 pp."""
+    model = _spec_simple()
+    holdings = [
+        _holding("DKNG", 7.1, bucket="mega", z=-0.5),
+        _holding("IONQ", 25.0, bucket="mega", z=2.0),
+        _holding("ASTS", 20.0, bucket="mega", z=1.5),
+    ]
+    diff = diff_portfolio(model, holdings)
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+    rebal = [a for a in actions if a.trigger == Trigger.COMPOSITION_REBALANCE]
+    for a in rebal:
+        held_weight = next((h["current_weight_pct"] for h in holdings if h["ticker"] == a.ticker), None)
+        assert held_weight is not None
+        assert abs(a.magnitude_pct) <= held_weight + 0.5, (
+            f"action wants to trim {a.ticker} by {abs(a.magnitude_pct)} pp but only {held_weight} pp held"
+        )
+
+
 def test_composition_overweight_triggers_trim_on_weakest_ticker():
     """If a slot's current weight is well over its target, trim the weakest-z member."""
     model = _spec_simple()
