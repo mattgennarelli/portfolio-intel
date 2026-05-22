@@ -1,5 +1,13 @@
 name: Nightly Tier 1 monitor
 
+# Daily 1am ET / midnight ET cron — orders matters:
+#   1. price refresh (yfinance, no LLM)
+#   2. factor scores recompute (no LLM, OFFLINE mode skips external lookups)
+#   3. nightly tier1 (per-holding event detect + thesis triggers; LLM only on flips)
+#
+# Each step writes to job_runs so failures are visible via the DB rather than
+# the GH Actions UI alone.
+
 on:
   schedule:
     - cron: "0 5 * * *"   # 1am ET (UTC-5) / midnight ET (UTC-4) — 5am UTC
@@ -8,7 +16,7 @@ on:
 jobs:
   tier1:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -30,6 +38,30 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: pip install -e .
-      - name: Run nightly Tier 1
+
+      - name: Fail fast if required secrets are missing
+        run: |
+          missing=()
+          [ -z "$DATABASE_URL" ] && missing+=(DATABASE_URL)
+          [ -z "$APP_USER_ID" ] && missing+=(APP_USER_ID)
+          [ -z "$ANTHROPIC_API_KEY" ] && missing+=(ANTHROPIC_API_KEY)
+          [ -z "$SUPABASE_URL" ] && missing+=(SUPABASE_URL)
+          [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] && missing+=(SUPABASE_SERVICE_ROLE_KEY)
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Required secrets not set: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: 1/3 Refresh daily prices
+        working-directory: backend
+        run: python -m portfolio_intel.jobs.daily_price_refresh
+
+      - name: 2/3 Recompute factor scores (offline)
+        working-directory: backend
+        env:
+          FACTOR_SCORES_OFFLINE: "1"
+        run: python -m portfolio_intel.jobs.factor_scores_recompute
+
+      - name: 3/3 Nightly Tier 1 (events + thesis triggers)
         working-directory: backend
         run: python -m portfolio_intel.jobs.nightly_tier1

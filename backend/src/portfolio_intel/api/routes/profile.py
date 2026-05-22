@@ -23,6 +23,10 @@ class ProfilePatch(BaseModel):
     constraints: list[str] | None = None
     rebalance_preferences: dict[str, Any] | None = None
     alert_preferences: dict[str, Any] | None = None
+    # IPS-style composition inputs (migration 0009)
+    cash_floor_pct: float | None = None
+    broad_anchor_pct: float | None = None
+    defensive_floor_pct: float | None = None
     reason: str | None = None
 
 
