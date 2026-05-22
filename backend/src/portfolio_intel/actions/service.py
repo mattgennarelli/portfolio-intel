@@ -64,21 +64,69 @@ class AdvisorView:
         }
 
 
-def _account_holdings(account_id: UUID) -> tuple[list[dict[str, Any]], float, float]:
-    """Return (holdings list shaped for diff/triggers, portfolio_value, cash_balance)."""
+def _live_prices(tickers: list[str]) -> dict[str, float | None]:
+    """Best-effort live price overlay via yfinance fast_info.
+
+    Mirrors what /portfolio/live-prices already does for /holdings, so the
+    advisor view reflects intra-day prices instead of last-close. Soft-fails
+    per-ticker — any failures fall back to the prices_daily close.
+    """
+    if not tickers:
+        return {}
+    try:
+        import yfinance as yf
+    except ImportError:  # pragma: no cover
+        return {}
+    out: dict[str, float | None] = {}
+    for t in tickers:
+        try:
+            info = yf.Ticker(t).fast_info
+            price = getattr(info, "last_price", None)
+            out[t] = float(price) if price is not None else None
+        except Exception as exc:  # noqa: BLE001
+            log.warning("live price fetch failed for %s: %s", t, exc)
+            out[t] = None
+    return out
+
+
+def _account_holdings(account_id: UUID, *, use_live_prices: bool = True) -> tuple[list[dict[str, Any]], float, float]:
+    """Return (holdings list shaped for diff/triggers, portfolio_value, cash_balance).
+
+    When ``use_live_prices`` is True (the default), overlays intra-day prices
+    from yfinance on top of the prices_daily snapshot so portfolio value isn't
+    stale during market hours.
+    """
     from ..portfolio.snapshot import account_snapshot
     snap = account_snapshot(account_id)
     positions = snap.get("positions") or []
-    out: list[dict[str, Any]] = []
+
+    live_overlay: dict[str, float | None] = {}
+    if use_live_prices and positions:
+        live_overlay = _live_prices([p["ticker"] for p in positions])
+
+    # Recompute market_value + weights using live prices where available.
+    enriched = []
+    portfolio_value = 0.0
     for p in positions:
+        live = live_overlay.get(p["ticker"])
+        price = live if live is not None else p.get("price")
+        shares = float(p.get("shares") or 0)
+        mv = (shares * float(price)) if (price is not None and shares > 0) else (p.get("market_value") or 0.0)
+        enriched.append((p, float(mv) if mv else 0.0))
+        portfolio_value += float(mv) if mv else 0.0
+
+    out: list[dict[str, Any]] = []
+    for p, mv in enriched:
+        current_weight_pct = (mv / portfolio_value * 100.0) if portfolio_value > 0 else 0.0
         out.append({
             "ticker": p["ticker"],
-            "current_weight_pct": float(p["current_weight_pct"]) if p.get("current_weight_pct") is not None else 0.0,
+            "current_weight_pct": current_weight_pct,
             "sector": (p.get("raw_features") or {}).get("sector") if isinstance(p.get("raw_features"), dict) else None,
             "is_etf": bool(p.get("is_etf")),
             "market_cap_bucket": p.get("market_cap_bucket"),
             "composite_zscore": p.get("composite_zscore"),
         })
+
     # Sector on positions snapshot isn't always populated — re-enrich from tickers table.
     try:
         from ..db.repositories import tickers as ticker_repo
@@ -93,7 +141,9 @@ def _account_holdings(account_id: UUID) -> tuple[list[dict[str, Any]], float, fl
                 h["is_etf"] = bool(meta.get("is_etf"))
     except Exception as exc:  # pragma: no cover
         log.warning("ticker meta enrichment failed: %s", exc)
-    return out, float(snap.get("portfolio_value", 0.0)), float(snap.get("cash_balance", 0.0))
+
+    cash_balance = float(snap.get("cash_balance", 0.0))
+    return out, portfolio_value, cash_balance
 
 
 def _persist_actions(

@@ -71,6 +71,21 @@ export const getTickerAnomalies = (ticker: string) => apiFetch(`/universe/${tick
 export const listEvents = () => apiFetch("/events");
 export const listAlerts = () => apiFetch("/alerts");
 
+// Profile (IPS) — see backend/src/portfolio_intel/api/routes/profile.py
+export const getProfile = () => apiFetch("/profile");
+export const patchProfile = (body: {
+  risk_tolerance?: number;
+  time_horizon?: "short" | "medium" | "long";
+  cash_floor_pct?: number;
+  broad_anchor_pct?: number;
+  defensive_floor_pct?: number;
+  max_single_position_pct?: number;
+  max_sector_pct?: number;
+  themes?: Record<string, number>;
+  constraints?: string[];
+  reason?: string;
+}) => apiFetch("/profile", { method: "PATCH", body });
+
 // PM Advisor — see backend/src/portfolio_intel/api/routes/advisor.py
 export const getAdvisorView = (accountId?: string) =>
   apiFetch(`/advisor/view${accountId ? `?account_id=${accountId}` : ""}`);
