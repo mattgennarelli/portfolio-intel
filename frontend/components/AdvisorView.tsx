@@ -72,6 +72,23 @@ type AdvisorPayload = {
   cash_balance: number;
   cash_weight_pct: number;
   persisted_action_ids: string[];
+  positions: Position[];
+};
+
+type Position = {
+  ticker: string;
+  shares: number;
+  price: number | null;
+  market_value: number | null;
+  current_weight_pct: number | null;
+  composite_zscore: number | null;
+  recommendation: string | null;
+  is_etf: boolean;
+  market_cap_bucket: string | null;
+  cost_basis: number | null;
+  unrealized_pct: number | null;
+  unrealized_usd: number | null;
+  thesis_headline: string | null;
 };
 
 const KIND_COLORS: Record<string, string> = {
@@ -257,6 +274,73 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
               );
             })}
           </ul>
+        )}
+      </section>
+
+      {/* Holdings */}
+      <section className="rounded border border-white/10 bg-bg-card p-4">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
+          Holdings ({view.positions.length})
+        </h2>
+        {view.positions.length === 0 ? (
+          <p className="mt-3 text-sm text-text-muted">No positions.</p>
+        ) : (
+          <table className="mt-3 w-full text-sm">
+            <thead className="text-xs uppercase tracking-wide text-text-muted">
+              <tr className="border-b border-white/5">
+                <th className="py-2 text-left font-medium">Ticker</th>
+                <th className="py-2 text-right font-medium">Shares</th>
+                <th className="py-2 text-right font-medium">Price</th>
+                <th className="py-2 text-right font-medium">Value</th>
+                <th className="py-2 text-right font-medium">Weight</th>
+                <th className="py-2 text-right font-medium">Z</th>
+                <th className="py-2 text-right font-medium">Unrealized</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.positions
+                .slice()
+                .sort((a, b) => (b.market_value ?? 0) - (a.market_value ?? 0))
+                .map((p) => (
+                  <tr key={p.ticker} className="border-b border-white/5 hover:bg-bg-subtle/50">
+                    <td className="py-2">
+                      <button
+                        onClick={() => openTickerThesis(p.ticker)}
+                        className="font-mono font-semibold underline-offset-2 hover:underline"
+                      >
+                        {p.ticker}
+                      </button>
+                    </td>
+                    <td className="py-2 text-right font-mono">{p.shares.toFixed(p.shares < 10 ? 2 : 0)}</td>
+                    <td className="py-2 text-right font-mono text-text-muted">
+                      {p.price != null ? `$${p.price.toFixed(2)}` : "—"}
+                    </td>
+                    <td className="py-2 text-right font-mono">{fmtUsd(p.market_value)}</td>
+                    <td className="py-2 text-right font-mono text-text-muted">
+                      {p.current_weight_pct != null ? `${p.current_weight_pct.toFixed(1)}%` : "—"}
+                    </td>
+                    <td className="py-2 text-right font-mono">
+                      {p.composite_zscore != null ? (
+                        <span className={p.composite_zscore > 0 ? "text-accent-green" : "text-accent-red"}>
+                          {p.composite_zscore > 0 ? "+" : ""}{p.composite_zscore.toFixed(2)}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="py-2 text-right font-mono">
+                      {p.unrealized_pct != null && p.unrealized_usd != null ? (
+                        <span className={p.unrealized_usd >= 0 ? "text-accent-green" : "text-accent-red"}>
+                          {fmtPct(p.unrealized_pct, 1)} ({fmtUsd(p.unrealized_usd)})
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
         )}
       </section>
 

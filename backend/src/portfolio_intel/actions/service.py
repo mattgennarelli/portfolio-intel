@@ -34,7 +34,15 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class AdvisorView:
-    """Single bundle the API returns."""
+    """Single bundle the API returns.
+
+    ``positions`` is the raw holdings list with shares + $ value + current
+    weight, so the UI can render a holdings table without a second round-trip
+    to /portfolio/snapshot. Each position is a dict shaped:
+      {ticker, shares, price, market_value, current_weight_pct, sector,
+       is_etf, market_cap_bucket, composite_zscore, slot_kind, cost_basis,
+       unrealized_pct, unrealized_usd, thesis_headline}.
+    """
 
     user_id: str
     account_id: str | None
@@ -47,6 +55,7 @@ class AdvisorView:
     portfolio_value: float = 0.0
     cash_balance: float = 0.0
     cash_weight_pct: float = 0.0
+    positions: tuple[dict[str, Any], ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -61,6 +70,7 @@ class AdvisorView:
             "portfolio_value": self.portfolio_value,
             "cash_balance": self.cash_balance,
             "cash_weight_pct": self.cash_weight_pct,
+            "positions": list(self.positions),
         }
 
 
@@ -89,12 +99,12 @@ def _live_prices(tickers: list[str]) -> dict[str, float | None]:
     return out
 
 
-def _account_holdings(account_id: UUID, *, use_live_prices: bool = True) -> tuple[list[dict[str, Any]], float, float]:
-    """Return (holdings list shaped for diff/triggers, portfolio_value, cash_balance).
+def _account_holdings(account_id: UUID, *, use_live_prices: bool = True) -> tuple[list[dict[str, Any]], float, float, list[dict[str, Any]]]:
+    """Return (holdings-for-diff, portfolio_value, cash_balance, positions-for-ui).
 
-    When ``use_live_prices`` is True (the default), overlays intra-day prices
-    from yfinance on top of the prices_daily snapshot so portfolio value isn't
-    stale during market hours.
+    The diff list is shaped for the diff engine (compact). The positions-for-ui
+    list is the full snapshot row plus computed market_value / weight using
+    live prices, so the UI can render a holdings table without a second fetch.
     """
     from ..portfolio.snapshot import account_snapshot
     snap = account_snapshot(account_id)
@@ -112,11 +122,12 @@ def _account_holdings(account_id: UUID, *, use_live_prices: bool = True) -> tupl
         price = live if live is not None else p.get("price")
         shares = float(p.get("shares") or 0)
         mv = (shares * float(price)) if (price is not None and shares > 0) else (p.get("market_value") or 0.0)
-        enriched.append((p, float(mv) if mv else 0.0))
+        enriched.append((p, float(mv) if mv else 0.0, float(price) if price is not None else None))
         portfolio_value += float(mv) if mv else 0.0
 
     out: list[dict[str, Any]] = []
-    for p, mv in enriched:
+    positions_ui: list[dict[str, Any]] = []
+    for p, mv, price in enriched:
         current_weight_pct = (mv / portfolio_value * 100.0) if portfolio_value > 0 else 0.0
         out.append({
             "ticker": p["ticker"],
@@ -126,24 +137,46 @@ def _account_holdings(account_id: UUID, *, use_live_prices: bool = True) -> tupl
             "market_cap_bucket": p.get("market_cap_bucket"),
             "composite_zscore": p.get("composite_zscore"),
         })
+        cost = float(p["cost_basis"]) if p.get("cost_basis") is not None else None
+        shares_f = float(p.get("shares") or 0)
+        unr_pct = (price - cost) / cost * 100.0 if (cost and price and cost > 0) else None
+        unr_usd = (price - cost) * shares_f if (cost and price) else None
+        positions_ui.append({
+            "ticker": p["ticker"],
+            "shares": shares_f,
+            "price": price,
+            "market_value": mv,
+            "current_weight_pct": current_weight_pct,
+            "composite_zscore": p.get("composite_zscore"),
+            "recommendation": p.get("recommendation"),
+            "is_etf": bool(p.get("is_etf")),
+            "market_cap_bucket": p.get("market_cap_bucket"),
+            "cost_basis": cost,
+            "unrealized_pct": unr_pct,
+            "unrealized_usd": unr_usd,
+            "thesis_headline": p.get("thesis_headline"),
+        })
 
     # Sector on positions snapshot isn't always populated — re-enrich from tickers table.
     try:
         from ..db.repositories import tickers as ticker_repo
-        for h in out:
-            if h.get("sector"):
+        for h, ui in zip(out, positions_ui):
+            meta_needed = (not h.get("sector")) or (not h.get("market_cap_bucket")) or (h.get("is_etf") is None)
+            if not meta_needed:
                 continue
             meta = ticker_repo.get_ticker(h["ticker"]) or {}
-            h["sector"] = meta.get("sector")
+            if not h.get("sector"):
+                h["sector"] = meta.get("sector")
             if not h.get("market_cap_bucket"):
                 h["market_cap_bucket"] = meta.get("market_cap_bucket")
+                ui["market_cap_bucket"] = meta.get("market_cap_bucket")
             if h.get("is_etf") is None:
                 h["is_etf"] = bool(meta.get("is_etf"))
     except Exception as exc:  # pragma: no cover
         log.warning("ticker meta enrichment failed: %s", exc)
 
     cash_balance = float(snap.get("cash_balance", 0.0))
-    return out, portfolio_value, cash_balance
+    return out, portfolio_value, cash_balance, positions_ui
 
 
 def _persist_actions(
@@ -214,10 +247,11 @@ def build_advisor_view(
     model = fill_composition(spec, user_id=user_id)
 
     holdings: list[dict[str, Any]]
+    positions_ui: list[dict[str, Any]] = []
     portfolio_value = 0.0
     cash_balance = 0.0
     if account_id is not None:
-        holdings, portfolio_value, cash_balance = _account_holdings(account_id)
+        holdings, portfolio_value, cash_balance, positions_ui = _account_holdings(account_id)
     else:
         holdings = []
     total = portfolio_value + cash_balance
@@ -253,4 +287,5 @@ def build_advisor_view(
         portfolio_value=portfolio_value,
         cash_balance=cash_balance,
         cash_weight_pct=cash_pct,
+        positions=tuple(positions_ui),
     )
