@@ -63,6 +63,10 @@ def upsert_profile(user_id: UUID, fields: dict[str, Any], reason: str | None = N
                 "constraints",
                 "rebalance_preferences",
                 "alert_preferences",
+                # IPS-style composition inputs (migration 0009)
+                "cash_floor_pct",
+                "broad_anchor_pct",
+                "defensive_floor_pct",
             }
             payload = {k: v for k, v in fields.items() if k in allowed}
             if not payload:

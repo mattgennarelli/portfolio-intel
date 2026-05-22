@@ -1,22 +1,36 @@
-"""`(profile, regime) → CompositionSpec`.
+"""IPS-driven composition v2: `(profile, regime) → CompositionSpec`.
 
-Deterministic composer. No DB, no LLM. Pure function of inputs so that:
-  - tests can drive it with synthetic profiles + regimes,
-  - downstream layers can rely on the same shape regardless of upstream state.
+Replaces the v1 lookup-table-by-risk-tolerance with an Investment Policy
+Statement (IPS) plus a deterministic, RT-weighted residual.
 
-A ``CompositionSpec`` is a list of slots that together describe the desired
-"shape" of the portfolio:
+Inputs (profile fields):
+  cash_floor_pct        — minimum cash position; never recommend below
+  broad_anchor_pct      — required broad-market ETF floor
+  defensive_floor_pct   — required low-vol / dividend ETF floor
+  max_single_position_pct, max_sector_pct
+  risk_tolerance (1-10), themes, excluded_sectors (a.k.a. `constraints`)
 
-  - ``broad_core``:      a single broad-market ETF holding (e.g. VTI)
-  - ``sector_growth``:   sector ETF picks weighted to regime tailwinds
-  - ``individual_core``: individual large-cap stock picks
-  - ``individual_upside``: high-conviction speculative growth
-  - ``defensive``:       low-vol / dividend / capital-preservation slot
-  - ``cash``:            unallocated dry powder
+Algorithm:
+  1. Floors are honored absolutely: cash_floor + broad_anchor + defensive_floor.
+  2. Residual = 100 - floor_total is split across core / upside / sector by RT:
 
-The slots sum to 100. The slot-filling layer fills each with candidates from
-the universe; the diff engine compares the resulting model portfolio against
-the user's current holdings.
+       core_share   = max(0.30, 0.70 - 0.05·RT)
+       upside_share = min(0.55, 0.05 + 0.05·RT)
+       sector_share = 1 - core_share - upside_share
+
+     RT=1   →  65 / 10 / 25
+     RT=5   →  45 / 30 / 25
+     RT=10  →  30 / 55 / 15
+
+  3. Within each category, slot count is fixed (4 core, 3 upside, 3-5 sector).
+  4. Per-pick weight is clamped at max_single_position_pct. Excess spills back
+     to the broad anchor (or to cash if there's no broad anchor).
+  5. Regime only steers WHICH sectors fill the sector_growth slot. The weights
+     themselves do NOT drift with the wind — IPS is your stated policy.
+
+Why no lookup table: hard-coded RT profiles are arbitrary. Every weight on
+screen should either come from your IPS (you said so) or from the data (signal
+strength). Anything else is the model pretending to know more than it does.
 """
 
 from __future__ import annotations
@@ -27,23 +41,6 @@ from typing import Any
 from ..regime.signals import RegimeSnapshot, default_regime_snapshot
 
 
-# ---------------------------------------------------------------------------
-# Tunables — these are the levers a real PM would dial. The values below are
-# the v0 defaults from docs/pm-advisor-redesign.md decision #6 and tuned for
-# the three regime states.
-# ---------------------------------------------------------------------------
-
-# Default blank-slate (no profile) allocation. Sums to 100.
-_DEFAULTS = {
-    "broad_core": 60.0,
-    "sector_growth": 25.0,
-    "individual_core": 0.0,
-    "individual_upside": 0.0,
-    "defensive": 5.0,
-    "cash": 10.0,
-}
-
-# Number of distinct tickers we want filled in each kind.
 DEFAULT_SLOT_PICKS: dict[str, int] = {
     "broad_core": 1,
     "sector_growth": 3,
@@ -53,62 +50,28 @@ DEFAULT_SLOT_PICKS: dict[str, int] = {
     "cash": 0,
 }
 
-# Risk tolerance reshapes the default. rt=1 (very conservative) shifts toward
-# broad + cash + defensive; rt=10 (very aggressive) shifts into individual
-# stocks and sector tilts.
-#
-# Each entry: (broad, sector, ind_core, ind_upside, defensive, cash)
-_RT_PROFILES: dict[int, tuple[float, float, float, float, float, float]] = {
-    1:  (75.0,  5.0,  0.0,  0.0, 10.0, 10.0),
-    2:  (72.0, 10.0,  0.0,  0.0,  8.0, 10.0),
-    3:  (68.0, 15.0,  0.0,  0.0,  7.0, 10.0),
-    4:  (65.0, 20.0,  0.0,  0.0,  5.0, 10.0),
-    5:  (60.0, 25.0,  0.0,  0.0,  5.0, 10.0),  # matches _DEFAULTS
-    6:  (55.0, 25.0,  5.0,  0.0,  5.0, 10.0),
-    7:  (50.0, 25.0, 10.0,  0.0,  5.0, 10.0),
-    8:  (45.0, 25.0, 15.0,  5.0,  3.0,  7.0),
-    9:  (40.0, 25.0, 18.0,  8.0,  2.0,  7.0),
-    10: (35.0, 25.0, 20.0, 12.0,  2.0,  6.0),
-}
-
-# Regime-shift overlays (in pp). Applied additively then re-normalized to 100.
-_REGIME_SHIFTS: dict[str, dict[str, float]] = {
-    "risk_on":   {"broad_core": -3.0, "sector_growth": +3.0, "individual_upside": +2.0, "cash": -2.0},
-    "neutral":   {},
-    "defensive": {"broad_core": -5.0, "sector_growth": -5.0, "defensive": +5.0, "cash": +5.0},
-}
-
-# Horizon overlays. Long horizon favors equity; short horizon adds cash.
-_HORIZON_SHIFTS: dict[str, dict[str, float]] = {
-    "short":  {"cash": +5.0, "broad_core": -3.0, "individual_upside": -2.0},
-    "medium": {},
-    "long":   {"cash": -3.0, "broad_core": +1.0, "individual_upside": +2.0},
-}
-
-# Themes amplify the sector_growth slot count (more themes → more sector picks)
-# but do NOT change the weight allocation — that stays driven by RT + regime.
 _MAX_SECTOR_PICKS = 5
 _MIN_SECTOR_PICKS = 2
 
+# Defaults for IPS floors when the profile hasn't been filled in.
+_DEFAULT_CASH_FLOOR_PCT = 0.0
+_DEFAULT_BROAD_ANCHOR_PCT = 0.0
+_DEFAULT_DEFENSIVE_FLOOR_PCT = 0.0
+
+# Hard cap defaults — match the existing user_profile defaults in target_weights.py
+_DEFAULT_MAX_SINGLE_PCT = 25.0
+_DEFAULT_MAX_SECTOR_PCT = 40.0
+
 
 # ---------------------------------------------------------------------------
-# Public types
+# Public types — unchanged from v1 so downstream code (slotting, diff, actions,
+# API serializer) keeps working without modification.
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Slot:
-    """One band of the model portfolio.
-
-    Args:
-        kind: stable identifier — drives slot-filling category lookup.
-        target_weight_pct: percent of total portfolio.
-        picks_wanted: number of distinct tickers slot-filling should surface.
-        sector_hint: when non-None, slot-filling should prefer this sector
-            (e.g. for the sector_growth slot we steer toward top-momentum sectors).
-        label: short human-readable name for the UI.
-        rationale: short reason this slot exists at this weight (for transparency).
-    """
+    """One band of the model portfolio."""
 
     kind: str
     target_weight_pct: float
@@ -150,22 +113,30 @@ class CompositionSpec:
         }
 
     def total_weight(self) -> float:
-        """Sum of slot weights (including the cash slot). Should be 100 ± rounding."""
         return round(sum(s.target_weight_pct for s in self.slots), 2)
 
 
 # ---------------------------------------------------------------------------
-# Composer
+# Helpers
 # ---------------------------------------------------------------------------
 
 
 def blank_profile_default() -> dict[str, Any]:
-    """Sensible defaults used when no profile or partial profile is provided."""
+    """Sensible defaults when no profile or partial profile is provided.
+
+    Defaults to RT=5 (moderate), no IPS floors set, no themes, no excluded
+    sectors. With all floors at 0, the user gets a pure RT-driven mix.
+    """
     return {
         "risk_tolerance": 5,
         "time_horizon": "medium",
         "themes": {},
         "constraints": [],
+        "cash_floor_pct": _DEFAULT_CASH_FLOOR_PCT,
+        "broad_anchor_pct": _DEFAULT_BROAD_ANCHOR_PCT,
+        "defensive_floor_pct": _DEFAULT_DEFENSIVE_FLOOR_PCT,
+        "max_single_position_pct": _DEFAULT_MAX_SINGLE_PCT,
+        "max_sector_pct": _DEFAULT_MAX_SECTOR_PCT,
     }
 
 
@@ -184,24 +155,25 @@ def _normalize_horizon(h: Any) -> str:
     return "medium"
 
 
-def _apply_shifts(base: dict[str, float], shifts: dict[str, float]) -> dict[str, float]:
-    """Additive shifts, then re-normalize to 100 by scaling all positive entries."""
-    out = dict(base)
-    for k, dv in shifts.items():
-        out[k] = max(0.0, out.get(k, 0.0) + dv)
-    total = sum(out.values())
-    if total <= 0:
-        return dict(base)
-    scale = 100.0 / total
-    return {k: v * scale for k, v in out.items()}
+def _f(v: Any, default: float = 0.0) -> float:
+    try:
+        return float(v) if v is not None else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _residual_split(rt: int) -> tuple[float, float, float]:
+    """Return (core, upside, sector) shares of the residual based on RT.
+
+    Linear in RT, then clamped. Always sums to 1.0.
+    """
+    core = max(0.30, 0.70 - 0.05 * rt)
+    upside = min(0.55, 0.05 + 0.05 * rt)
+    sector = max(0.0, 1.0 - core - upside)
+    return core, upside, sector
 
 
 def _sector_picks_count(num_themes: int, num_top_sectors: int) -> int:
-    """How many distinct sector ETFs to surface.
-
-    Default 3, up to 5 if user has several themes or many top-bucket sectors.
-    Bottom-bounded at 2 so the slot has at least a couple options to choose from.
-    """
     base = 3
     if num_themes >= 3 or num_top_sectors >= 4:
         base = 4
@@ -216,17 +188,12 @@ def _select_sector_hints(
     excluded_sectors: set[str],
     n: int,
 ) -> list[str | None]:
-    """Choose up to ``n`` sector hints for the sector_growth slot.
+    """Choose up to ``n`` sector hints for sector_growth slots.
 
-    Order:
-      1. User-themed sectors that have top-bucket momentum (themes × regime tailwind)
-      2. Top-bucket regime sectors (regime-only)
-      3. None placeholders if we can't fill from sectors
-
-    Excludes sectors the user has constrained out.
+    Order: user-themed top-momentum first, then top-momentum, then mid. Excluded
+    sectors filtered out. None placeholders pad to ``n`` if data is thin.
     """
     user_theme_set = {str(k).lower() for k in (user_themes or {}).keys()}
-    # Crude mapping from user theme keys → GICS sector names where we have one.
     theme_to_sector = {
         "ai/tech": "Information Technology",
         "semis": "Information Technology",
@@ -246,40 +213,47 @@ def _select_sector_hints(
         if s and s not in user_sector_hints and s not in excluded_sectors:
             user_sector_hints.append(s)
 
-    top_sectors_in_regime = [s.sector for s in regime.sectors if s.bucket == "top" and s.sector not in excluded_sectors]
-    mid_sectors_in_regime = [s.sector for s in regime.sectors if s.bucket == "mid" and s.sector not in excluded_sectors]
+    top_in_regime = [s.sector for s in regime.sectors if s.bucket == "top" and s.sector not in excluded_sectors]
+    mid_in_regime = [s.sector for s in regime.sectors if s.bucket == "mid" and s.sector not in excluded_sectors]
 
     picked: list[str | None] = []
-    # 1. Themed + top momentum
     for s in user_sector_hints:
-        if s in top_sectors_in_regime and s not in picked:
+        if s in top_in_regime and s not in picked:
             picked.append(s)
             if len(picked) == n:
                 return picked
-    # 2. Top momentum (regardless of theme)
-    for s in top_sectors_in_regime:
+    for s in top_in_regime:
         if s not in picked:
             picked.append(s)
             if len(picked) == n:
                 return picked
-    # 3. Mid momentum (avoid known-bottom sectors)
-    for s in mid_sectors_in_regime:
+    for s in mid_in_regime:
         if s not in picked:
             picked.append(s)
             if len(picked) == n:
                 return picked
-    # 4. None placeholders so the slot count matches even if regime data is thin
     while len(picked) < n:
         picked.append(None)
     return picked
 
 
-def _regime_rationale(regime: RegimeSnapshot) -> str:
-    if regime.regime == "risk_on":
-        return f"risk-on regime (broad {regime.broad_trend}, vol {regime.vol_regime})"
-    if regime.regime == "defensive":
-        return f"defensive regime (broad {regime.broad_trend}, vol {regime.vol_regime})"
-    return f"neutral regime (broad {regime.broad_trend}, vol {regime.vol_regime})"
+def _clamp_per_pick(category_weight: float, n_picks: int, max_single: float) -> tuple[float, float]:
+    """Per-pick weight is capped at ``max_single``. Returns (per_pick, total_used).
+
+    Excess (category_weight - total_used) spills to the caller — they're
+    responsible for routing it back to broad_anchor or cash.
+    """
+    if n_picks <= 0:
+        return 0.0, 0.0
+    raw = category_weight / n_picks
+    if raw <= max_single:
+        return raw, category_weight
+    return max_single, max_single * n_picks
+
+
+# ---------------------------------------------------------------------------
+# Composer
+# ---------------------------------------------------------------------------
 
 
 def compose(
@@ -287,16 +261,8 @@ def compose(
     profile: dict[str, Any] | None = None,
     regime: RegimeSnapshot | None = None,
 ) -> CompositionSpec:
-    """Produce a ``CompositionSpec`` from a profile and a regime snapshot.
-
-    Args:
-        profile: ``user_profiles`` row, or None for blank-slate defaults.
-        regime: regime snapshot; if None, a neutral default is used.
-
-    Returns:
-        CompositionSpec with slots summing to 100 (within rounding tolerance).
-    """
-    profile = profile or blank_profile_default()
+    """Build a CompositionSpec from an IPS profile + regime snapshot."""
+    profile = {**blank_profile_default(), **(profile or {})}
     regime = regime or default_regime_snapshot()
 
     rt = _clamp_rt(profile.get("risk_tolerance"))
@@ -305,101 +271,127 @@ def compose(
     constraints = profile.get("constraints") or []
     excluded_sectors = {str(s) for s in constraints if isinstance(s, str)}
 
-    # Start from the rt profile, apply regime + horizon shifts.
-    profile_row = _RT_PROFILES.get(rt, _RT_PROFILES[5])
-    base = {
-        "broad_core": profile_row[0],
-        "sector_growth": profile_row[1],
-        "individual_core": profile_row[2],
-        "individual_upside": profile_row[3],
-        "defensive": profile_row[4],
-        "cash": profile_row[5],
-    }
-    after_regime = _apply_shifts(base, _REGIME_SHIFTS.get(regime.regime, {}))
-    after_horizon = _apply_shifts(after_regime, _HORIZON_SHIFTS.get(horizon, {}))
-    weights = {k: round(v, 2) for k, v in after_horizon.items()}
+    cash_floor = max(0.0, _f(profile.get("cash_floor_pct")))
+    broad_floor = max(0.0, _f(profile.get("broad_anchor_pct")))
+    defensive_floor = max(0.0, _f(profile.get("defensive_floor_pct")))
+    max_single = max(1.0, _f(profile.get("max_single_position_pct"), _DEFAULT_MAX_SINGLE_PCT))
 
-    # Sector slot picks count and hints
+    # Floors: if combined > 100, scale them down proportionally.
+    floor_total = cash_floor + broad_floor + defensive_floor
+    if floor_total > 100.0 and floor_total > 0:
+        scale = 100.0 / floor_total
+        cash_floor *= scale
+        broad_floor *= scale
+        defensive_floor *= scale
+        floor_total = 100.0
+
+    residual = max(0.0, 100.0 - floor_total)
+    core_share, upside_share, sector_share = _residual_split(rt)
+    core_weight = residual * core_share
+    upside_weight = residual * upside_share
+    sector_weight = residual * sector_share
+
+    # Slot counts — sector count scales with theme + regime breadth.
     num_themes = len(user_themes)
     num_top = sum(1 for s in regime.sectors if s.bucket == "top")
-    picks = dict(DEFAULT_SLOT_PICKS)
-    picks["sector_growth"] = _sector_picks_count(num_themes, num_top)
+    sector_n = _sector_picks_count(num_themes, num_top)
+    core_n = DEFAULT_SLOT_PICKS["individual_core"]
+    upside_n = DEFAULT_SLOT_PICKS["individual_upside"]
+    defensive_n = DEFAULT_SLOT_PICKS["defensive"]
 
-    # Build slots in stable order.
+    # Per-pick clamps — overflow spills to broad_anchor (or cash if no anchor).
+    spill = 0.0
+
+    core_per, core_used = _clamp_per_pick(core_weight, core_n, max_single)
+    spill += core_weight - core_used
+    upside_per, upside_used = _clamp_per_pick(upside_weight, upside_n, max_single)
+    spill += upside_weight - upside_used
+    # Sector slots split across multiple sectors; per-pick = sector_weight / sector_n
+    sector_per, sector_used = _clamp_per_pick(sector_weight, sector_n, max_single)
+    spill += sector_weight - sector_used
+
+    if broad_floor > 0:
+        broad_floor += spill
+        spill = 0.0
+    else:
+        # No anchor: spill goes to cash so the model still sums to 100.
+        cash_floor += spill
+        spill = 0.0
+
+    sector_hints = _select_sector_hints(regime, user_themes, excluded_sectors, sector_n)
+    regime_rationale = (
+        f"{regime.regime.replace('_', '-')} regime (broad {regime.broad_trend}, vol {regime.vol_regime})"
+    )
+
     slots: list[Slot] = []
-    regime_rationale = _regime_rationale(regime)
 
-    if weights["broad_core"] > 0:
+    if broad_floor > 0:
         slots.append(Slot(
             kind="broad_core",
-            target_weight_pct=weights["broad_core"],
-            picks_wanted=picks["broad_core"],
+            target_weight_pct=round(broad_floor, 2),
+            picks_wanted=1,
             sector_hint=None,
-            label="Core broad-market ETF",
-            rationale=f"foundational equity exposure for risk tolerance {rt}",
+            label="Core broad-market ETF (IPS anchor)",
+            rationale="IPS broad-anchor floor + overflow from capped slots",
         ))
 
-    if weights["sector_growth"] > 0:
-        hints = _select_sector_hints(regime, user_themes, excluded_sectors, picks["sector_growth"])
-        # One slot per sector hint at equal split. None hints surface as
-        # "no specific sector" so slot-filling can fall back to overall sector
-        # ETFs by momentum.
-        per_sector_weight = round(weights["sector_growth"] / max(1, len(hints)), 2)
-        for hint in hints:
+    # Sector slots — each at sector_per weight, one slot per hint.
+    if sector_n > 0 and sector_per > 0:
+        for hint in sector_hints:
             slots.append(Slot(
                 kind="sector_growth",
-                target_weight_pct=per_sector_weight,
+                target_weight_pct=round(sector_per, 2),
                 picks_wanted=1,
                 sector_hint=hint,
                 label=f"Sector ETF — {hint}" if hint else "Sector ETF",
                 rationale=f"sector tilt via {regime_rationale}",
             ))
 
-    if weights["individual_core"] > 0:
+    if core_per > 0:
         slots.append(Slot(
             kind="individual_core",
-            target_weight_pct=weights["individual_core"],
-            picks_wanted=picks["individual_core"],
+            target_weight_pct=round(core_per * core_n, 2),
+            picks_wanted=core_n,
             sector_hint=None,
-            label="Individual large-cap stocks",
-            rationale=f"single-name exposure scaled to risk tolerance {rt}",
+            label="Individual large/mega-cap stocks",
+            rationale=f"residual core share at RT {rt}",
         ))
 
-    if weights["individual_upside"] > 0:
+    if upside_per > 0:
         slots.append(Slot(
             kind="individual_upside",
-            target_weight_pct=weights["individual_upside"],
-            picks_wanted=picks["individual_upside"],
+            target_weight_pct=round(upside_per * upside_n, 2),
+            picks_wanted=upside_n,
             sector_hint=None,
-            label="Upside / high-conviction speculative",
-            rationale="capacity for asymmetric individual-name bets",
+            label="High-conviction speculative",
+            rationale=f"residual upside share at RT {rt} (aggressive allocation)",
         ))
 
-    if weights["defensive"] > 0:
+    if defensive_floor > 0:
         slots.append(Slot(
             kind="defensive",
-            target_weight_pct=weights["defensive"],
-            picks_wanted=picks["defensive"],
+            target_weight_pct=round(defensive_floor, 2),
+            picks_wanted=defensive_n,
             sector_hint=None,
-            label="Defensive sleeve",
-            rationale="capital preservation / low-vol / dividend tilt",
+            label="Defensive sleeve (IPS floor)",
+            rationale="IPS defensive floor — low-vol / dividend ETFs",
         ))
 
-    cash_pct = weights["cash"]
+    cash_pct = round(cash_floor, 2)
     slots.append(Slot(
         kind="cash",
         target_weight_pct=cash_pct,
         picks_wanted=0,
         sector_hint=None,
         label="Cash",
-        rationale="dry powder for tactical deployment",
+        rationale="IPS cash floor" if cash_pct > 0 else "no cash floor set",
     ))
 
-    # Defensive rebalance to ensure slots sum to exactly 100 within rounding.
+    # Final defensive rebalance for rounding drift.
     total = sum(s.target_weight_pct for s in slots)
     if abs(total - 100.0) > 0.05 and total > 0:
         scale = 100.0 / total
-        slots = tuple(
+        slots = [
             Slot(
                 kind=s.kind,
                 target_weight_pct=round(s.target_weight_pct * scale, 2),
@@ -409,21 +401,23 @@ def compose(
                 rationale=s.rationale,
             )
             for s in slots
-        )
-    else:
-        slots = tuple(slots)
+        ]
 
-    notes_extra: list[str] = []
+    notes: list[str] = [
+        f"RT {rt} → residual split core/upside/sector = "
+        f"{core_share*100:.0f}/{upside_share*100:.0f}/{sector_share*100:.0f}",
+        f"IPS floors: cash={cash_floor:.1f}%, broad_anchor={broad_floor:.1f}%, "
+        f"defensive={defensive_floor:.1f}%",
+        regime_rationale,
+    ]
     if excluded_sectors:
-        notes_extra.append(f"excluded sectors: {sorted(excluded_sectors)}")
-    if not regime.sectors:
-        notes_extra.append("regime has no sector data — sector hints will be None")
+        notes.append(f"excluded sectors: {sorted(excluded_sectors)}")
 
     return CompositionSpec(
-        slots=slots,
+        slots=tuple(slots),
         cash_pct=cash_pct,
         regime_label=regime.regime,
         risk_tolerance=rt,
         horizon=horizon,
-        notes=tuple([regime_rationale, *notes_extra]),
+        notes=tuple(notes),
     )
