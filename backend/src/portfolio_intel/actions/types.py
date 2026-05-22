@@ -30,6 +30,11 @@ SECTOR_DOWNTURN_Z = -0.5
 # Slot is "overweight" when current > target * OVERWEIGHT_RATIO.
 OVERWEIGHT_RATIO = 1.5
 
+# When we trim, we trim TOWARD this multiple of target — not all the way. Lets
+# a slot stay moderately overweight rather than triggering a full rebalance on
+# every breach. A real PM lets positions drift inside a tolerance band.
+TRIM_TARGET_RATIO = 1.2
+
 # Cash slot overflow that triggers a deployment when paired with a gap.
 CASH_OVERFLOW_PCT = 3.0
 
@@ -39,6 +44,23 @@ GAP_MIN_SHORTFALL_PCT = 3.0
 # Defensive-regime trigger: portfolio risk weight (sector + upside) above this
 # absolute pct in a defensive regime fires a REDUCE_RISK action.
 DEFENSIVE_RISK_THRESHOLD_PCT = 30.0
+
+# Position-sizing discipline. A single BUY/TRIM/SELL action never proposes
+# moving more than this much of the portfolio at once. A PM scales in/out
+# rather than going all-in on one trade. To deploy more than this, the
+# advisor surfaces multiple smaller actions over multiple sessions.
+MAX_SINGLE_ACTION_PCT = 10.0
+
+# A single position never exceeds this much of the portfolio regardless of
+# slot share. Mirrors the IPS "max_single_position_pct" but applies even when
+# the IPS field is unset (sensible default for any portfolio).
+DEFAULT_MAX_SINGLE_POSITION_PCT = 15.0
+
+# A composition_rebalance trim is never larger than this fraction of the
+# holding being trimmed. "Take some off the table, see how it lands" — never
+# zero a position in a single rebalance action. A full exit is a different
+# decision (thesis collapse, misfit) that goes through a different trigger.
+MAX_TRIM_FRACTION_OF_HOLDING = 0.5
 
 
 class ActionKind(str, Enum):
@@ -231,13 +253,18 @@ def _regime_shift_actions(
 
 
 def _composition_overweight_actions(diff: DiffReport, model: ModelPortfolio) -> list[Action]:
-    """Slot kinds whose held weight > target × OVERWEIGHT_RATIO → trim the slot.
+    """Slot kinds whose held weight > target × OVERWEIGHT_RATIO → propose a partial trim.
 
-    A trim is bounded by the position's own weight (you can't sell more than
-    you own). If a single position can't absorb the excess, generate multiple
-    trim actions in weakest-z-first order until the slot is back to target.
+    A real PM doesn't rebalance to target on every refresh — they trim toward a
+    tolerance band. We trim toward target × TRIM_TARGET_RATIO (mildly overweight)
+    instead of all the way to target.
+
+    Each individual trim is capped at MAX_SINGLE_ACTION_PCT (you scale out, you
+    don't dump). A composition trim NEVER becomes a SELL — kind stays TRIM even
+    when the trim approaches the position's full weight. A full exit is a
+    different decision (thesis collapse, misfit) and goes through a different
+    trigger.
     """
-    # Aggregate held weight per slot kind from overlaps.
     by_slot: dict[str, float] = {}
     held_per_slot: dict[str, list[Overlap]] = {}
     for o in diff.overlaps:
@@ -246,38 +273,41 @@ def _composition_overweight_actions(diff: DiffReport, model: ModelPortfolio) -> 
     target_by_slot: dict[str, float] = {}
     for fs in model.filled_slots:
         target_by_slot[fs.slot.kind] = target_by_slot.get(fs.slot.kind, 0.0) + fs.slot.target_weight_pct
+
     out: list[Action] = []
     for kind, current in by_slot.items():
         target = target_by_slot.get(kind, 0.0)
         if target <= 0 or current <= target * OVERWEIGHT_RATIO:
             continue
-        excess_remaining = current - target
-        # Trim weakest-z holdings first, capped at each holding's own weight.
+        # Trim toward (target × TRIM_TARGET_RATIO), not all the way to target.
+        trim_destination = target * TRIM_TARGET_RATIO
+        excess_remaining = current - trim_destination
         candidates = sorted(
             held_per_slot.get(kind, []),
             key=lambda o: (o.composite_zscore if o.composite_zscore is not None else 0.0),
         )
-        # Round-trip threshold: don't bother surfacing a trim action under 0.5 pp
-        # — slot reaches "close enough" via subsequent trims.
-        MIN_TRIM_PP = 0.5
+        MIN_TRIM_PP = 1.0
         for c in candidates:
             if excess_remaining <= MIN_TRIM_PP:
                 break
             holding_weight = max(0.0, float(c.current_weight_pct))
             if holding_weight <= 0:
                 continue
-            trim_amount = min(excess_remaining, holding_weight)
+            # Cap the trim at (a) the remaining excess, (b) MAX_SINGLE_ACTION_PCT,
+            # and (c) MAX_TRIM_FRACTION_OF_HOLDING — "take some off the table, see
+            # how it lands". Never zero a position via rebalance math alone.
+            max_for_this_holding = holding_weight * MAX_TRIM_FRACTION_OF_HOLDING
+            trim_amount = min(excess_remaining, MAX_SINGLE_ACTION_PCT, max_for_this_holding)
             trim_amount = round(trim_amount, 2)
             if trim_amount < MIN_TRIM_PP:
                 continue
-            full_exit = trim_amount >= holding_weight - 0.05
             narrative = (
-                f"{kind.replace('_', ' ')} slot is overweight ({current:.1f}% vs target {target:.1f}%). "
-                f"{'Sell' if full_exit else 'Trim'} {c.ticker} by {trim_amount:.1f} pp"
-                f"{' (full exit)' if full_exit else ''}."
+                f"{kind.replace('_', ' ')} slot is overweight ({current:.1f}% vs target {target:.1f}%, "
+                f"trim band {trim_destination:.1f}%). Trim {c.ticker} by {trim_amount:.1f} pp — "
+                f"leaves a {holding_weight - trim_amount:.1f}% position."
             )
             out.append(Action(
-                kind=ActionKind.SELL if full_exit else ActionKind.TRIM,
+                kind=ActionKind.TRIM,
                 trigger=Trigger.COMPOSITION_REBALANCE,
                 ticker=c.ticker,
                 target_slot_kind=kind,
@@ -295,50 +325,74 @@ def _slot_gap_actions(
     cash_pct: float,
     cash_target_pct: float,
 ) -> list[Action]:
-    """Each meaningful gap surfaces a BUY (or DEPLOY_CASH if cash is overflowing)."""
+    """Each meaningful gap surfaces one or more incremental BUYs.
+
+    A PM doesn't deploy 44% of the portfolio into a single ticker. We split a
+    multi-pick gap across the slot's picks, and cap any single action at
+    MAX_SINGLE_ACTION_PCT. If the slot has 3 picks_wanted and a 30% shortfall,
+    that becomes three BUY actions of 10% each — not one BUY of 30%.
+
+    If the user has overflowing cash, the same logic applies but the kind is
+    DEPLOY_CASH (priority 25). Otherwise plain BUYs (priority 50).
+    """
     out: list[Action] = []
     cash_overflow = max(0.0, cash_pct - cash_target_pct - CASH_OVERFLOW_PCT)
     cash_left = cash_overflow
+
     for g in diff.gaps:
         if g.shortfall_pct < GAP_MIN_SHORTFALL_PCT:
             continue
-        picks = g.recommended_picks
-        pick = picks[0] if picks else None
-        if pick is None:
+        picks = list(g.recommended_picks)
+        if not picks:
             continue
-        # If we have surplus cash, this is a DEPLOY_CASH at the picked ticker.
-        if cash_left > 1.0:
-            allocate = min(cash_left, g.shortfall_pct)
-            cash_left -= allocate
+
+        # How much each pick should get: the slot's per-pick target weight,
+        # capped at MAX_SINGLE_ACTION_PCT. For an upside slot of 44% across 3
+        # picks_wanted, per-pick target is ~14.7% → clamped to 10%.
+        picks_wanted = max(1, g.slot.picks_wanted or 1)
+        per_pick_target = g.target_weight_pct / picks_wanted
+        per_pick = min(per_pick_target, MAX_SINGLE_ACTION_PCT, DEFAULT_MAX_SINGLE_POSITION_PCT)
+
+        # Produce as many BUYs as we can without exceeding the slot shortfall.
+        remaining = g.shortfall_pct
+        for pick in picks[:picks_wanted]:
+            if remaining <= GAP_MIN_SHORTFALL_PCT:
+                break
+            buy_amount = round(min(per_pick, remaining), 2)
+            if buy_amount <= 0:
+                continue
+            # Decide BUY vs DEPLOY_CASH
+            if cash_left >= buy_amount * 0.5:  # majority can come from cash
+                kind = ActionKind.DEPLOY_CASH
+                trigger = Trigger.CASH_DEPLOYMENT
+                cash_left -= buy_amount
+                priority = 25
+                source_note = (
+                    f"funded from {cash_pct:.1f}% cash (target {cash_target_pct:.1f}%)"
+                )
+            else:
+                kind = ActionKind.BUY
+                trigger = Trigger.SLOT_GAP
+                priority = 50
+                source_note = "fund from a corresponding trim elsewhere"
+            alternatives = [p for p in picks if p != pick][:4]
+            narrative = (
+                f"{g.slot.kind.replace('_', ' ')} is under-filled "
+                f"({g.current_weight_pct:.1f}% of target {g.target_weight_pct:.1f}%). "
+                f"Start a {buy_amount:.1f}% position in {pick} — {source_note}. "
+                f"This is one step in building the slot, not the whole position."
+            )
             out.append(Action(
-                kind=ActionKind.DEPLOY_CASH,
-                trigger=Trigger.CASH_DEPLOYMENT,
+                kind=kind,
+                trigger=trigger,
                 ticker=pick,
                 target_slot_kind=g.slot.kind,
-                magnitude_pct=allocate,
-                narrative=(
-                    f"Cash is {cash_pct:.1f}% (target {cash_target_pct:.1f}%) and "
-                    f"{g.slot.kind.replace('_', ' ')} is under-filled by {g.shortfall_pct:.1f}%. "
-                    f"Deploy ~{allocate:.1f}% into {pick}."
-                ),
-                alternatives=picks[1:4],
-                priority=25,
+                magnitude_pct=buy_amount,
+                narrative=narrative,
+                alternatives=tuple(alternatives),
+                priority=priority,
             ))
-        else:
-            out.append(Action(
-                kind=ActionKind.BUY,
-                trigger=Trigger.SLOT_GAP,
-                ticker=pick,
-                target_slot_kind=g.slot.kind,
-                magnitude_pct=g.shortfall_pct,
-                narrative=(
-                    f"{g.slot.kind.replace('_', ' ')} is under-filled "
-                    f"({g.current_weight_pct:.1f}% of target {g.target_weight_pct:.1f}%). "
-                    f"Add {pick} as the leading candidate."
-                ),
-                alternatives=picks[1:4],
-                priority=50,
-            ))
+            remaining -= buy_amount
     return out
 
 

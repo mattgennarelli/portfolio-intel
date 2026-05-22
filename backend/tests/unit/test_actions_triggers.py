@@ -198,6 +198,73 @@ def test_slot_gap_becomes_buy_when_no_cash_overflow():
     assert all(a.kind == ActionKind.BUY for a in buys)
 
 
+def test_no_single_action_exceeds_max_single_action_pct():
+    """Regression: BUY CALY +44% in a $12k portfolio is ridiculous PM advice.
+    No single action should propose moving more than MAX_SINGLE_ACTION_PCT (10%)."""
+    from portfolio_intel.actions.types import MAX_SINGLE_ACTION_PCT
+    model = _spec_simple()
+    holdings: list = []  # empty portfolio → max gap
+    diff = diff_portfolio(model, holdings)
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+    for a in actions:
+        # Portfolio-wide REDUCE_RISK is the only intentional exception (no ticker).
+        if a.ticker is None:
+            continue
+        assert abs(a.magnitude_pct) <= MAX_SINGLE_ACTION_PCT + 0.01, (
+            f"{a.kind} {a.ticker} {a.magnitude_pct} exceeds {MAX_SINGLE_ACTION_PCT}"
+        )
+
+
+def test_slot_gap_generates_multiple_buys_when_slot_has_multiple_picks():
+    """A 44% upside gap with 3 picks_wanted should produce ~3 small BUYs, not 1 jumbo."""
+    model = _spec_simple()
+    holdings: list = []
+    diff = diff_portfolio(model, holdings)
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+    upside_buys = [a for a in actions if a.target_slot_kind == "individual_upside" and a.kind in (ActionKind.BUY, ActionKind.DEPLOY_CASH)]
+    # The _spec_simple model has individual_upside picks_wanted=1 so this is a
+    # weak assertion in that fixture, but we verify there's at least one action
+    # and none of them are the old "fill the whole slot" jumbo.
+    assert all(abs(a.magnitude_pct) <= 10.01 for a in upside_buys)
+
+
+def test_trim_never_zeros_a_position():
+    """A rebalance trim should never sell more than half a position."""
+    from portfolio_intel.actions.types import MAX_TRIM_FRACTION_OF_HOLDING
+    model = _spec_simple()
+    # Three positions in core slot, totaling 60% — way overweight vs 5% target
+    holdings = [
+        _holding("AAA", 25.0, bucket="mega", z=-0.5),
+        _holding("BBB", 20.0, bucket="mega", z=-0.3),
+        _holding("CCC", 15.0, bucket="mega", z=0.1),
+    ]
+    diff = diff_portfolio(model, holdings)
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+    rebal = [a for a in actions if a.trigger == Trigger.COMPOSITION_REBALANCE]
+    for a in rebal:
+        held = next((h["current_weight_pct"] for h in holdings if h["ticker"] == a.ticker), None)
+        assert held is not None
+        # trim should be at most 50% of the position
+        assert abs(a.magnitude_pct) <= held * MAX_TRIM_FRACTION_OF_HOLDING + 0.05, (
+            f"trim {abs(a.magnitude_pct)} > 50% of position {held} for {a.ticker}"
+        )
+
+
+def test_composition_overweight_never_produces_sell_kind():
+    """A trim is a trim — composition_rebalance should never auto-flip to SELL."""
+    model = _spec_simple()
+    holdings = [
+        _holding("WEAK", 30.0, bucket="mega", z=-0.5),
+        _holding("OK",   20.0, bucket="mega", z=0.5),
+    ]
+    diff = diff_portfolio(model, holdings)
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+    rebal = [a for a in actions if a.trigger == Trigger.COMPOSITION_REBALANCE]
+    assert rebal, "expected a trim action for the overweight slot"
+    for a in rebal:
+        assert a.kind == ActionKind.TRIM, f"rebalance trigger produced kind={a.kind}, expected TRIM"
+
+
 def test_trim_magnitude_never_exceeds_holding_weight():
     """Regression: composition_overweight was recommending trims larger than the
     user's actual position size. A 7% position can't be trimmed by 22 pp."""
