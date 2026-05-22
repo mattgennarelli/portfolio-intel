@@ -71,6 +71,17 @@ def test_sector_growth_matches_hint_case_insensitive():
     assert picks and picks[0].ticker == "XLK"
 
 
+def test_sector_growth_matches_canonical_spdr_when_sector_column_is_null():
+    """Regression: SPDR sector ETFs in our DB often have sector=NULL.
+    The slotter must still recognize them by canonical SECTOR_ETF_MAP."""
+    pool = [
+        _row("XLK", is_etf=True, sector=None, z=1.5),  # sector NULL but XLK is the canonical IT ETF
+        _row("VOO", is_etf=True, sector=None, z=2.0),  # broad ETF, should NOT match IT hint
+    ]
+    picks = rank_for_sector_growth(pool, sector_hint="Information Technology", picks_wanted=1)
+    assert picks and picks[0].ticker == "XLK"
+
+
 def test_sector_growth_no_hint_uses_highest_z():
     pool = [
         _row("XLK", is_etf=True, sector="Information Technology", z=1.0),

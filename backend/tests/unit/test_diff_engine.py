@@ -93,6 +93,41 @@ def test_classify_large_cap_stock_to_individual_core():
     assert kind == "individual_core"
 
 
+def test_classify_stock_in_defensive_sector_does_not_land_in_defensive_slot():
+    """Regression: OKLO (Utilities stock) was being classified as 'defensive'.
+    Stocks must never qualify for the defensive slot — only ETFs do."""
+    spec = _spec_full()
+    # OKLO-style: large-cap stock, Utilities sector
+    kind, reason = classify_holding(
+        _holding("OKLO", 8, is_etf=False, sector="Utilities", bucket="large"),
+        slots=spec.slots,
+    )
+    assert kind == "individual_core"
+    assert "Utilities" not in reason
+
+
+def test_classify_canonical_spdr_etf_matches_hint_even_with_null_sector():
+    """Regression: XLK should map to the Info Tech sector_growth slot even when
+    its `sector` column is null in the tickers table."""
+    spec = _spec_full()
+    kind, reason = classify_holding(
+        _holding("XLK", 10, is_etf=True, sector=None),
+        slots=spec.slots,
+    )
+    assert kind == "sector_growth"
+
+
+def test_classify_defensive_etf_in_defensive_sector_still_lands_defensive():
+    """An actual defensive ETF (e.g. holding sector=Utilities, is_etf=True, not in
+    DEFENSIVE_ETFS canonical list) should still land defensively via rule 4."""
+    spec = _spec_full()
+    kind, reason = classify_holding(
+        _holding("CUSTOM_UTIL_ETF", 5, is_etf=True, sector="Utilities"),
+        slots=spec.slots,
+    )
+    assert kind == "defensive"
+
+
 def test_classify_unknown_etf_falls_back_to_sector_growth():
     """An ETF that doesn't match a hint still lands in sector_growth (the catch-all ETF slot)."""
     spec = _spec_full()
