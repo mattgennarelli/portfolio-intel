@@ -7,6 +7,7 @@ import {
   getAdvisorThesis,
   updateActionState,
 } from "@/lib/api";
+import { TopPicks } from "./TopPicks";
 
 type Action = {
   kind: string;
@@ -277,71 +278,157 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
         )}
       </section>
 
+      {/* Top picks — the primary "what to buy" surface */}
+      <TopPicks onTickerClick={openTickerThesis} />
+
       {/* Holdings */}
-      <section className="rounded border border-white/10 bg-bg-card p-4">
+      <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
           Holdings ({view.positions.length})
         </h2>
         {view.positions.length === 0 ? (
           <p className="mt-3 text-sm text-text-muted">No positions.</p>
         ) : (
-          <table className="mt-3 w-full text-sm">
+          <div className="mt-3 overflow-x-auto rounded border border-white/10">
+            <table className="w-full text-sm">
+              <thead className="bg-bg-subtle text-left text-xs uppercase text-text-muted">
+                <tr>
+                  <th className="px-3 py-2">Ticker</th>
+                  <th className="px-3 py-2 text-right">Shares</th>
+                  <th className="px-3 py-2 text-right">Cost</th>
+                  <th className="px-3 py-2 text-right">Price</th>
+                  <th className="px-3 py-2 text-right">Value</th>
+                  <th className="px-3 py-2 text-right">Return</th>
+                  <th className="px-3 py-2 text-right">Weight</th>
+                  <th className="px-3 py-2 text-right">Composite Z</th>
+                  <th className="px-3 py-2">Stance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.positions
+                  .slice()
+                  .sort((a, b) => (b.market_value ?? 0) - (a.market_value ?? 0))
+                  .map((p) => {
+                    const retColor =
+                      p.unrealized_usd == null
+                        ? "text-text-muted"
+                        : p.unrealized_usd > 0
+                        ? "text-accent-green"
+                        : p.unrealized_usd < 0
+                        ? "text-accent-red"
+                        : "text-text";
+                    return (
+                      <tr key={p.ticker} className="border-t border-white/5 hover:bg-bg-card/50">
+                        <td className="px-3 py-2 font-mono">
+                          <button
+                            onClick={() => openTickerThesis(p.ticker)}
+                            className="font-semibold underline-offset-2 hover:underline"
+                          >
+                            {p.ticker}
+                          </button>
+                          {p.is_etf && (
+                            <span className="ml-1 rounded bg-white/5 px-1 text-[10px] uppercase text-text-muted">
+                              etf
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {p.shares.toFixed(p.shares < 10 ? 2 : 0)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-text-muted">
+                          {p.cost_basis != null ? `$${p.cost_basis.toFixed(2)}` : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {p.price != null ? `$${p.price.toFixed(2)}` : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">{fmtUsd(p.market_value)}</td>
+                        <td className={`px-3 py-2 text-right font-mono ${retColor}`}>
+                          {p.unrealized_pct != null && p.unrealized_usd != null
+                            ? `${fmtPct(p.unrealized_pct)} (${fmtUsd(p.unrealized_usd)})`
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-text-muted">
+                          {p.current_weight_pct != null ? `${p.current_weight_pct.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {p.composite_zscore != null ? (
+                            <span className={p.composite_zscore > 0 ? "text-accent-green" : "text-accent-red"}>
+                              {p.composite_zscore > 0 ? "+" : ""}{p.composite_zscore.toFixed(2)}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-xs">
+                          {p.recommendation ? (
+                            <span className="rounded bg-white/5 px-2 py-0.5 font-mono uppercase text-text">
+                              {p.recommendation}
+                            </span>
+                          ) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Sector momentum — explains WHY the composition sector slots picked what they did */}
+      <section className="rounded border border-white/10 bg-bg-card p-4">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
+          Sector momentum (90d) — drives sector-slot selection
+        </h2>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
             <thead className="text-xs uppercase tracking-wide text-text-muted">
               <tr className="border-b border-white/5">
-                <th className="py-2 text-left font-medium">Ticker</th>
-                <th className="py-2 text-right font-medium">Shares</th>
-                <th className="py-2 text-right font-medium">Price</th>
-                <th className="py-2 text-right font-medium">Value</th>
-                <th className="py-2 text-right font-medium">Weight</th>
-                <th className="py-2 text-right font-medium">Z</th>
-                <th className="py-2 text-right font-medium">Unrealized</th>
+                <th className="py-1 text-left font-medium">Sector</th>
+                <th className="py-1 text-left font-medium">ETF</th>
+                <th className="py-1 text-right font-medium">90d return</th>
+                <th className="py-1 text-left font-medium">Bucket</th>
               </tr>
             </thead>
             <tbody>
-              {view.positions
+              {view.regime.sectors
                 .slice()
-                .sort((a, b) => (b.market_value ?? 0) - (a.market_value ?? 0))
-                .map((p) => (
-                  <tr key={p.ticker} className="border-b border-white/5 hover:bg-bg-subtle/50">
-                    <td className="py-2">
-                      <button
-                        onClick={() => openTickerThesis(p.ticker)}
-                        className="font-mono font-semibold underline-offset-2 hover:underline"
+                .sort((a, b) => (b.return_pct ?? -1e9) - (a.return_pct ?? -1e9))
+                .map((s) => (
+                  <tr key={s.ticker} className="border-b border-white/5">
+                    <td className="py-1.5">{s.sector}</td>
+                    <td className="py-1.5 font-mono text-text-muted">{s.ticker}</td>
+                    <td className="py-1.5 text-right font-mono">
+                      {s.return_pct != null ? (
+                        <span className={s.return_pct >= 0 ? "text-accent-green" : "text-accent-red"}>
+                          {s.return_pct >= 0 ? "+" : ""}{s.return_pct.toFixed(1)}%
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="py-1.5">
+                      <span
+                        className={`rounded px-2 py-0.5 text-[10px] uppercase ${
+                          s.bucket === "top"
+                            ? "bg-accent-green/10 text-accent-green"
+                            : s.bucket === "bottom"
+                            ? "bg-accent-red/10 text-accent-red"
+                            : "bg-white/5 text-text-muted"
+                        }`}
                       >
-                        {p.ticker}
-                      </button>
-                    </td>
-                    <td className="py-2 text-right font-mono">{p.shares.toFixed(p.shares < 10 ? 2 : 0)}</td>
-                    <td className="py-2 text-right font-mono text-text-muted">
-                      {p.price != null ? `$${p.price.toFixed(2)}` : "—"}
-                    </td>
-                    <td className="py-2 text-right font-mono">{fmtUsd(p.market_value)}</td>
-                    <td className="py-2 text-right font-mono text-text-muted">
-                      {p.current_weight_pct != null ? `${p.current_weight_pct.toFixed(1)}%` : "—"}
-                    </td>
-                    <td className="py-2 text-right font-mono">
-                      {p.composite_zscore != null ? (
-                        <span className={p.composite_zscore > 0 ? "text-accent-green" : "text-accent-red"}>
-                          {p.composite_zscore > 0 ? "+" : ""}{p.composite_zscore.toFixed(2)}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="py-2 text-right font-mono">
-                      {p.unrealized_pct != null && p.unrealized_usd != null ? (
-                        <span className={p.unrealized_usd >= 0 ? "text-accent-green" : "text-accent-red"}>
-                          {fmtPct(p.unrealized_pct, 1)} ({fmtUsd(p.unrealized_usd)})
-                        </span>
-                      ) : (
-                        "—"
-                      )}
+                        {s.bucket}
+                      </span>
                     </td>
                   </tr>
                 ))}
             </tbody>
           </table>
-        )}
+        </div>
+        <p className="mt-2 text-xs text-text-muted">
+          Sector slot hints prefer top-bucket sectors, with user themes (from /profile)
+          getting priority among them. Bottom-bucket sectors are skipped.
+        </p>
       </section>
 
       {/* Model composition */}

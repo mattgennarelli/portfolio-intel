@@ -102,3 +102,21 @@ export const updateActionState = (
 ) => apiFetch(`/advisor/actions/${actionId}/state`, { method: "POST", body });
 export const listAdvisorActions = (includeTerminal = false) =>
   apiFetch(`/advisor/actions${includeTerminal ? "?include_terminal=true" : ""}`);
+export const getTopPicks = (opts: {
+  sector?: string;
+  cap?: string;
+  asset?: "stock" | "etf" | "all";
+  mode?: string;
+  exclude_held?: boolean;
+  limit?: number;
+} = {}) => {
+  const p = new URLSearchParams();
+  if (opts.sector && opts.sector !== "all") p.set("sector", opts.sector);
+  if (opts.cap && opts.cap !== "all") p.set("cap", opts.cap);
+  if (opts.asset && opts.asset !== "all") p.set("asset", opts.asset);
+  if (opts.mode) p.set("mode", opts.mode);
+  if (opts.exclude_held !== undefined) p.set("exclude_held", String(opts.exclude_held));
+  if (opts.limit) p.set("limit", String(opts.limit));
+  return apiFetch(`/advisor/picks${p.toString() ? `?${p}` : ""}`);
+};
+export const getPicksFacets = () => apiFetch("/advisor/picks/facets");
