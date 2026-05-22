@@ -204,12 +204,157 @@ def advisor_view(user_id: CurrentUserId, account_id: UUID | None = None) -> dict
 
 @router.get("/thesis/{ticker}")
 def advisor_thesis(user_id: CurrentUserId, ticker: str) -> dict[str, Any]:
-    """Lazy thesis for any ticker. Returns cached if present, otherwise deterministic.
+    """Full ticker detail bundle for the drawer.
 
-    Never calls the LLM. Use the explicit ``/thesis/{ticker}/generate`` to opt in.
+    Returns the deterministic ThesisView (lead, stance, factor reasoning, plus
+    cached LLM thesis if one exists) AND the surrounding context the user needs
+    to make a decision: business info, position (if held), price snapshot,
+    trailing returns, full factor breakdown, recent events, recent news. One
+    round-trip — never calls the LLM (use POST /generate for that).
     """
-    view = get_or_describe(ticker=ticker.upper(), user_id=user_id)
-    return view.to_dict()
+    from ...db.client import get_db
+    from ...db.repositories import tickers as ticker_repo
+    from datetime import date, timedelta
+
+    tk = ticker.upper()
+    view = get_or_describe(ticker=tk, user_id=user_id)
+    info = ticker_repo.get_ticker(tk) or {}
+
+    def _f(v):
+        try:
+            return float(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """SELECT computed_at, model_version, value_score, quality_score, growth_score,
+                      momentum_score, sentiment_score, technical_score,
+                      composite_zscore, recommendation, confidence, raw_features
+               FROM factor_scores WHERE ticker = %s ORDER BY computed_at DESC LIMIT 1""",
+            (tk,),
+        )
+        latest_score = cur.fetchone()
+
+        # Up to 1 year of closes for the mini-chart
+        cur.execute(
+            """SELECT date, close FROM prices_daily
+               WHERE ticker = %s AND close IS NOT NULL AND close <> 'NaN'::float8
+               ORDER BY date DESC LIMIT 260""",
+            (tk,),
+        )
+        price_rows = list(reversed(cur.fetchall()))
+
+        # Position (if owned by this user)
+        cur.execute(
+            """SELECT p.shares, p.cost_basis, p.acquired_at, p.target_weight_pct, p.realized_gain
+               FROM positions p JOIN accounts a ON a.id = p.account_id
+               WHERE p.ticker = %s AND a.user_id = %s AND p.shares > 0
+               LIMIT 1""",
+            (tk, str(user_id)),
+        )
+        position = cur.fetchone()
+
+        # Recent events for this ticker (last 90 days)
+        cur.execute(
+            """SELECT event_type, occurred_at, source, source_url, materiality_score, raw_data
+               FROM events WHERE ticker = %s
+                 AND occurred_at > now() - interval '90 days'
+               ORDER BY occurred_at DESC LIMIT 10""",
+            (tk,),
+        )
+        events = cur.fetchall()
+
+        # Recent news (last 30 days, capped)
+        cur.execute(
+            """SELECT headline, url, published_at, source, summary, sentiment_score
+               FROM news_articles WHERE ticker = %s
+                 AND published_at > now() - interval '30 days'
+               ORDER BY published_at DESC LIMIT 5""",
+            (tk,),
+        )
+        news = cur.fetchall()
+
+    latest_close = price_rows[-1]["close"] if price_rows else None
+
+    def _trailing_return(days: int) -> float | None:
+        if not price_rows or latest_close is None or len(price_rows) <= days:
+            return None
+        prior = price_rows[-1 - days]["close"]
+        if prior is None or float(prior) == 0:
+            return None
+        return (float(latest_close) - float(prior)) / float(prior) * 100
+
+    bundle = view.to_dict()
+    bundle.update({
+        "info": {
+            "name": info.get("name"),
+            "sector": info.get("sector"),
+            "industry": info.get("industry"),
+            "is_etf": bool(info.get("is_etf")),
+            "market_cap_bucket": info.get("market_cap_bucket"),
+            "market_cap_value": _f(info.get("market_cap_value")),
+        },
+        "score": {
+            "value":     _f(latest_score.get("value_score")) if latest_score else None,
+            "quality":   _f(latest_score.get("quality_score")) if latest_score else None,
+            "growth":    _f(latest_score.get("growth_score")) if latest_score else None,
+            "momentum":  _f(latest_score.get("momentum_score")) if latest_score else None,
+            "sentiment": _f(latest_score.get("sentiment_score")) if latest_score else None,
+            "technical": _f(latest_score.get("technical_score")) if latest_score else None,
+            "composite_zscore": _f(latest_score.get("composite_zscore")) if latest_score else None,
+            "recommendation": latest_score.get("recommendation") if latest_score else None,
+            "confidence": _f(latest_score.get("confidence")) if latest_score else None,
+            "computed_at": (latest_score["computed_at"].isoformat() if latest_score and latest_score.get("computed_at") else None),
+        },
+        "price": {
+            "latest_close": _f(latest_close),
+            "return_1m_pct": _trailing_return(21),
+            "return_3m_pct": _trailing_return(63),
+            "return_6m_pct": _trailing_return(126),
+            "return_1y_pct": _trailing_return(252),
+            "history": [
+                {"date": r["date"].isoformat(), "close": _f(r["close"])}
+                for r in price_rows[-90:]  # 90d sparkline window
+            ],
+        },
+        "position": {
+            "shares": _f(position.get("shares")) if position else None,
+            "cost_basis": _f(position.get("cost_basis")) if position else None,
+            "market_value": (_f(position.get("shares")) * _f(latest_close)) if (position and latest_close) else None,
+            "target_weight_pct": _f(position.get("target_weight_pct")) if position else None,
+            "acquired_at": (position["acquired_at"].isoformat() if position and position.get("acquired_at") else None),
+            "realized_gain": _f(position.get("realized_gain")) if position else None,
+            "unrealized_pct": (
+                ((_f(latest_close) - _f(position.get("cost_basis"))) / _f(position.get("cost_basis")) * 100)
+                if position and position.get("cost_basis") and latest_close and float(position["cost_basis"]) > 0
+                else None
+            ),
+        } if position else None,
+        "events": [
+            {
+                "type": e["event_type"],
+                "occurred_at": e["occurred_at"].isoformat() if e.get("occurred_at") else None,
+                "source": e.get("source"),
+                "source_url": e.get("source_url"),
+                "materiality_score": _f(e.get("materiality_score")),
+                "raw_data": e.get("raw_data"),
+            }
+            for e in events
+        ],
+        "news": [
+            {
+                "headline": n["headline"],
+                "url": n["url"],
+                "published_at": n["published_at"].isoformat() if n.get("published_at") else None,
+                "source": n.get("source"),
+                "summary": n.get("summary"),
+                "sentiment_score": _f(n.get("sentiment_score")),
+            }
+            for n in news
+        ],
+    })
+    return bundle
 
 
 class GenerateThesisBody(BaseModel):
