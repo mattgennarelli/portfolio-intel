@@ -1,4 +1,11 @@
-"""Unit tests for the composition framework."""
+"""Unit tests for the IPS-driven composition framework (v2).
+
+Key differences from v1:
+  - No hard-coded RT lookup table → tests assert behavior, not specific numbers.
+  - Broad-core slot only appears when broad_anchor_pct > 0 (IPS floor).
+  - Regime + horizon do NOT shift weights (only sector hints).
+  - RT drives the residual split (core / upside / sector shares).
+"""
 
 from __future__ import annotations
 
@@ -6,7 +13,8 @@ from datetime import date
 
 import pytest
 
-from portfolio_intel.composition import CompositionSpec, Slot, compose
+from portfolio_intel.composition import CompositionSpec, compose
+from portfolio_intel.composition.framework import _residual_split
 from portfolio_intel.regime.signals import RegimeSnapshot, SectorMomentum, default_regime_snapshot
 
 
@@ -27,84 +35,152 @@ def _top_sector(ticker: str, sector: str, rank: int = 1) -> SectorMomentum:
     return SectorMomentum(ticker=ticker, sector=sector, return_pct=10.0, rank=rank, bucket="top")
 
 
-def test_blank_profile_neutral_regime_matches_defaults():
-    spec = compose(profile=None, regime=None)
-    assert spec.regime_label == "neutral"
-    assert spec.risk_tolerance == 5
-    # Sum to ~100 within rounding
-    assert abs(sum(s.target_weight_pct for s in spec.slots) - 100.0) < 0.5
-    kinds = {s.kind for s in spec.slots}
-    assert "broad_core" in kinds
-    assert "sector_growth" in kinds
-    assert "defensive" in kinds
-    assert "cash" in kinds
+def _w(spec: CompositionSpec, kind: str) -> float:
+    return sum(s.target_weight_pct for s in spec.slots if s.kind == kind)
 
 
-def test_rt1_is_more_conservative_than_rt10():
+# ---------------------------------------------------------------------------
+# Residual split (pure RT function)
+# ---------------------------------------------------------------------------
+
+
+def test_residual_split_sums_to_one_for_all_rt():
+    for rt in range(1, 11):
+        c, u, s = _residual_split(rt)
+        assert abs(c + u + s - 1.0) < 1e-9, f"rt={rt} sum={c+u+s}"
+
+
+def test_residual_split_rt1_core_heavy():
+    c, u, s = _residual_split(1)
+    assert c > u  # RT=1 should have more core than upside
+    assert c >= 0.65 - 1e-6
+
+
+def test_residual_split_rt10_upside_heavy():
+    c, u, s = _residual_split(10)
+    assert u > c  # RT=10 inverts
+    assert u >= 0.50
+
+
+def test_residual_split_monotonic_in_rt():
+    # core_share decreases (non-strictly) and upside_share increases as RT rises
+    cores = [_residual_split(rt)[0] for rt in range(1, 11)]
+    upsides = [_residual_split(rt)[1] for rt in range(1, 11)]
+    for a, b in zip(cores, cores[1:]):
+        assert b <= a + 1e-9
+    for a, b in zip(upsides, upsides[1:]):
+        assert b >= a - 1e-9
+
+
+# ---------------------------------------------------------------------------
+# IPS floors are honored
+# ---------------------------------------------------------------------------
+
+
+def test_no_floors_means_no_cash_no_broad_anchor_no_defensive_slot():
+    """Default profile has all floors at 0 → no broad_core, no defensive, no cash slot weight."""
+    spec = compose(profile={"risk_tolerance": 5}, regime=default_regime_snapshot())
+    assert _w(spec, "broad_core") == 0
+    assert _w(spec, "defensive") == 0
+    assert _w(spec, "cash") == 0
+
+
+def test_cash_floor_is_honored():
+    spec = compose(profile={"risk_tolerance": 5, "cash_floor_pct": 10}, regime=default_regime_snapshot())
+    assert _w(spec, "cash") >= 10.0
+
+
+def test_broad_anchor_floor_creates_broad_core_slot():
+    spec = compose(profile={"risk_tolerance": 5, "broad_anchor_pct": 25}, regime=default_regime_snapshot())
+    assert _w(spec, "broad_core") >= 25.0
+
+
+def test_defensive_floor_creates_defensive_slot():
+    spec = compose(profile={"risk_tolerance": 5, "defensive_floor_pct": 10}, regime=default_regime_snapshot())
+    assert _w(spec, "defensive") >= 10.0
+
+
+def test_oversize_floors_scale_down_to_100():
+    """If floors sum > 100, they scale proportionally (they're floors, not voluntary)."""
+    spec = compose(profile={
+        "risk_tolerance": 5,
+        "cash_floor_pct": 60,
+        "broad_anchor_pct": 60,
+    }, regime=default_regime_snapshot())
+    total_floor = _w(spec, "cash") + _w(spec, "broad_core")
+    assert abs(total_floor - 100.0) < 1.0
+
+
+# ---------------------------------------------------------------------------
+# RT drives residual split
+# ---------------------------------------------------------------------------
+
+
+def test_rt10_has_more_upside_than_rt1():
     low = compose(profile={"risk_tolerance": 1}, regime=default_regime_snapshot())
     high = compose(profile={"risk_tolerance": 10}, regime=default_regime_snapshot())
-
-    def w(spec, kind):
-        return sum(s.target_weight_pct for s in spec.slots if s.kind == kind)
-
-    # Low RT holds way more broad ETF + less individual stock
-    assert w(low, "broad_core") > w(high, "broad_core")
-    assert w(high, "individual_core") + w(high, "individual_upside") > w(low, "individual_core") + w(low, "individual_upside")
-    # Low RT holds at least as much cash + defensive
-    assert (w(low, "cash") + w(low, "defensive")) >= (w(high, "cash") + w(high, "defensive"))
+    assert _w(high, "individual_upside") > _w(low, "individual_upside")
+    assert _w(high, "individual_core") < _w(low, "individual_core")
 
 
-def test_defensive_regime_increases_cash_and_defensive():
-    base_regime = _regime("neutral")
-    def_regime = _regime("defensive")
-    base = compose(profile={"risk_tolerance": 5}, regime=base_regime)
-    defn = compose(profile={"risk_tolerance": 5}, regime=def_regime)
-
-    def w(spec, kind):
-        return sum(s.target_weight_pct for s in spec.slots if s.kind == kind)
-
-    assert w(defn, "cash") + w(defn, "defensive") > w(base, "cash") + w(base, "defensive")
-    assert w(defn, "sector_growth") < w(base, "sector_growth")
+def test_floors_reduce_residual_proportionally():
+    """Adding a 25% broad_anchor floor shrinks individual_core + individual_upside + sector_growth."""
+    no_floor = compose(profile={"risk_tolerance": 5}, regime=default_regime_snapshot())
+    with_floor = compose(profile={"risk_tolerance": 5, "broad_anchor_pct": 25}, regime=default_regime_snapshot())
+    residual_no = _w(no_floor, "individual_core") + _w(no_floor, "individual_upside") + _w(no_floor, "sector_growth")
+    residual_with = _w(with_floor, "individual_core") + _w(with_floor, "individual_upside") + _w(with_floor, "sector_growth")
+    assert residual_with < residual_no
+    assert abs(residual_no - residual_with - 25.0) < 1.0  # the missing 25% became broad anchor
 
 
-def test_risk_on_regime_increases_sector_and_upside():
-    base = compose(profile={"risk_tolerance": 8}, regime=_regime("neutral"))
-    ro = compose(profile={"risk_tolerance": 8}, regime=_regime("risk_on"))
+# ---------------------------------------------------------------------------
+# Regime and horizon do NOT change weights (only sector hints)
+# ---------------------------------------------------------------------------
 
-    def w(spec, kind):
-        return sum(s.target_weight_pct for s in spec.slots if s.kind == kind)
 
-    # In risk_on we shift broad → sector + upside; cash also goes down
-    assert w(ro, "sector_growth") + w(ro, "individual_upside") > w(base, "sector_growth") + w(base, "individual_upside")
-    assert w(ro, "cash") <= w(base, "cash")
+def test_defensive_regime_does_not_shift_weights():
+    """IPS is a stated policy — it doesn't drift with the wind."""
+    base = compose(profile={"risk_tolerance": 5}, regime=_regime("neutral"))
+    defn = compose(profile={"risk_tolerance": 5}, regime=_regime("defensive"))
+    for kind in ("individual_core", "individual_upside", "sector_growth", "broad_core", "cash", "defensive"):
+        assert _w(base, kind) == pytest.approx(_w(defn, kind), abs=0.5), f"{kind} weight shifted by regime"
+
+
+def test_horizon_does_not_shift_weights():
+    short = compose(profile={"risk_tolerance": 5, "time_horizon": "short"}, regime=_regime("neutral"))
+    long = compose(profile={"risk_tolerance": 5, "time_horizon": "long"}, regime=_regime("neutral"))
+    for kind in ("individual_core", "individual_upside", "sector_growth", "broad_core", "cash", "defensive"):
+        assert _w(short, kind) == pytest.approx(_w(long, kind), abs=0.5)
+
+
+# ---------------------------------------------------------------------------
+# Sector hints still respond to regime + themes (this part is OK to be data-driven)
+# ---------------------------------------------------------------------------
 
 
 def test_sector_hints_prefer_top_momentum_sectors():
     sectors = [
         _top_sector("XLK", "Information Technology", 1),
         _top_sector("XLE", "Energy", 2),
-        _top_sector("XLF", "Financials", 3),
-        # mid + bottom sectors to ensure they aren't preferred
         SectorMomentum(ticker="XLU", sector="Utilities", return_pct=-1.0, rank=4, bucket="bottom"),
     ]
     spec = compose(profile={"risk_tolerance": 5}, regime=_regime("neutral", sectors))
-    sector_hints = [s.sector_hint for s in spec.slots if s.kind == "sector_growth"]
-    # All hints should be top-bucket sectors, not bottom
-    assert "Utilities" not in sector_hints
-    assert "Information Technology" in sector_hints
+    hints = [s.sector_hint for s in spec.slots if s.kind == "sector_growth"]
+    assert "Information Technology" in hints
+    assert "Utilities" not in hints
 
 
-def test_user_themes_prioritized_when_they_match_top_momentum():
+def test_user_themes_prioritized_among_top_momentum_sectors():
     sectors = [
         _top_sector("XLK", "Information Technology", 1),
         _top_sector("XLE", "Energy", 2),
         _top_sector("XLF", "Financials", 3),
-        SectorMomentum(ticker="XLV", sector="Health Care", return_pct=0.1, rank=4, bucket="mid"),
     ]
-    profile = {"risk_tolerance": 5, "themes": {"ai/tech": 2.0, "energy": 1.5}}
-    spec = compose(profile=profile, regime=_regime("neutral", sectors))
+    spec = compose(
+        profile={"risk_tolerance": 5, "themes": {"ai/tech": 2.0, "energy": 1.5}},
+        regime=_regime("neutral", sectors),
+    )
     hints = [s.sector_hint for s in spec.slots if s.kind == "sector_growth"]
-    # Both themed top-momentum sectors should be first in the picks.
     assert "Information Technology" in hints
     assert "Energy" in hints
 
@@ -115,56 +191,55 @@ def test_excluded_sectors_not_picked():
         _top_sector("XLF", "Financials", 2),
         _top_sector("XLK", "Information Technology", 3),
     ]
-    profile = {"risk_tolerance": 5, "constraints": ["Energy"]}
-    spec = compose(profile=profile, regime=_regime("neutral", sectors))
+    spec = compose(
+        profile={"risk_tolerance": 5, "constraints": ["Energy"]},
+        regime=_regime("neutral", sectors),
+    )
     hints = [s.sector_hint for s in spec.slots if s.kind == "sector_growth"]
     assert "Energy" not in hints
 
 
-def test_cash_slot_always_present():
-    spec = compose(profile={"risk_tolerance": 10}, regime=_regime("risk_on"))
+# ---------------------------------------------------------------------------
+# Caps + invariants
+# ---------------------------------------------------------------------------
+
+
+def test_max_single_position_pct_clamps_per_pick_weight():
+    """At RT=10 with no floors, upside_share is 55% across 3 picks = ~18.3% each.
+    Setting max_single=10 should clip and spill excess to cash (no broad anchor here)."""
+    no_cap = compose(profile={"risk_tolerance": 10}, regime=default_regime_snapshot())
+    capped = compose(profile={"risk_tolerance": 10, "max_single_position_pct": 10}, regime=default_regime_snapshot())
+    # No-cap: upside per-pick around 18%. Capped: should be 10%.
+    upside_slots_capped = [s for s in capped.slots if s.kind == "individual_upside"]
+    assert all(s.target_weight_pct / max(1, s.picks_wanted) <= 10.0 + 0.5 for s in upside_slots_capped)
+
+
+def test_slots_sum_to_100_across_rt_range():
+    """Invariant: total slot weight always equals 100 ± 0.5 regardless of inputs."""
+    for rt in range(1, 11):
+        for cash_floor, broad_anchor, defensive in [(0, 0, 0), (5, 25, 0), (10, 30, 5), (50, 0, 0)]:
+            spec = compose(profile={
+                "risk_tolerance": rt,
+                "cash_floor_pct": cash_floor,
+                "broad_anchor_pct": broad_anchor,
+                "defensive_floor_pct": defensive,
+            }, regime=default_regime_snapshot())
+            total = sum(s.target_weight_pct for s in spec.slots)
+            assert abs(total - 100.0) < 0.5, (
+                f"rt={rt} floors=({cash_floor},{broad_anchor},{defensive}) total={total}"
+            )
+
+
+def test_cash_slot_always_present_even_when_zero():
+    """Cash slot is always in the spec so the diff engine can reason about it."""
+    spec = compose(profile={"risk_tolerance": 10}, regime=default_regime_snapshot())
     cash_slots = [s for s in spec.slots if s.kind == "cash"]
     assert len(cash_slots) == 1
 
 
-def test_slots_sum_to_100_within_rounding_across_rt_range():
-    """Invariant: total slot weight always equals 100 ± 0.5."""
-    for rt in range(1, 11):
-        for regime in ("risk_on", "neutral", "defensive"):
-            for horizon in ("short", "medium", "long"):
-                spec = compose(
-                    profile={"risk_tolerance": rt, "time_horizon": horizon},
-                    regime=_regime(regime),
-                )
-                total = sum(s.target_weight_pct for s in spec.slots)
-                assert abs(total - 100.0) < 0.5, f"rt={rt} regime={regime} horizon={horizon} total={total}"
-
-
-def test_long_horizon_more_equity_than_short():
-    short = compose(profile={"risk_tolerance": 5, "time_horizon": "short"}, regime=_regime("neutral"))
-    long = compose(profile={"risk_tolerance": 5, "time_horizon": "long"}, regime=_regime("neutral"))
-
-    def w(spec, kind):
-        return sum(s.target_weight_pct for s in spec.slots if s.kind == kind)
-
-    assert w(short, "cash") > w(long, "cash")
-
-
 def test_to_dict_serialization_is_jsonable():
-    spec = compose(profile={"risk_tolerance": 5}, regime=_regime("neutral"))
+    spec = compose(profile={"risk_tolerance": 5, "broad_anchor_pct": 20}, regime=_regime("neutral"))
     d = spec.to_dict()
     assert "slots" in d and isinstance(d["slots"], list)
     assert "regime_label" in d
     assert all("kind" in s and "target_weight_pct" in s for s in d["slots"])
-
-
-def test_picks_count_grows_with_user_themes():
-    sectors = [
-        _top_sector(f"XL{i}", f"Sector{i}", i) for i in range(1, 6)
-    ]
-    few = compose(profile={"risk_tolerance": 5, "themes": {}}, regime=_regime("neutral", sectors))
-    many = compose(profile={"risk_tolerance": 5, "themes": {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1}},
-                   regime=_regime("neutral", sectors))
-    few_picks = sum(1 for s in few.slots if s.kind == "sector_growth")
-    many_picks = sum(1 for s in many.slots if s.kind == "sector_growth")
-    assert many_picks >= few_picks
