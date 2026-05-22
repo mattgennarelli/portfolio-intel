@@ -231,7 +231,12 @@ def _regime_shift_actions(
 
 
 def _composition_overweight_actions(diff: DiffReport, model: ModelPortfolio) -> list[Action]:
-    """Slot kinds whose held weight > target × OVERWEIGHT_RATIO → trim the slot."""
+    """Slot kinds whose held weight > target × OVERWEIGHT_RATIO → trim the slot.
+
+    A trim is bounded by the position's own weight (you can't sell more than
+    you own). If a single position can't absorb the excess, generate multiple
+    trim actions in weakest-z-first order until the slot is back to target.
+    """
     # Aggregate held weight per slot kind from overlaps.
     by_slot: dict[str, float] = {}
     held_per_slot: dict[str, list[Overlap]] = {}
@@ -246,28 +251,42 @@ def _composition_overweight_actions(diff: DiffReport, model: ModelPortfolio) -> 
         target = target_by_slot.get(kind, 0.0)
         if target <= 0 or current <= target * OVERWEIGHT_RATIO:
             continue
-        excess = round(current - target, 2)
-        # Pick the weakest-z holding in this slot as the trim target.
+        excess_remaining = current - target
+        # Trim weakest-z holdings first, capped at each holding's own weight.
         candidates = sorted(
             held_per_slot.get(kind, []),
             key=lambda o: (o.composite_zscore if o.composite_zscore is not None else 0.0),
         )
-        if not candidates:
-            continue
-        target_ticker = candidates[0].ticker
-        out.append(Action(
-            kind=ActionKind.TRIM,
-            trigger=Trigger.COMPOSITION_REBALANCE,
-            ticker=target_ticker,
-            target_slot_kind=kind,
-            magnitude_pct=-excess,
-            narrative=(
+        # Round-trip threshold: don't bother surfacing a trim action under 0.5 pp
+        # — slot reaches "close enough" via subsequent trims.
+        MIN_TRIM_PP = 0.5
+        for c in candidates:
+            if excess_remaining <= MIN_TRIM_PP:
+                break
+            holding_weight = max(0.0, float(c.current_weight_pct))
+            if holding_weight <= 0:
+                continue
+            trim_amount = min(excess_remaining, holding_weight)
+            trim_amount = round(trim_amount, 2)
+            if trim_amount < MIN_TRIM_PP:
+                continue
+            full_exit = trim_amount >= holding_weight - 0.05
+            narrative = (
                 f"{kind.replace('_', ' ')} slot is overweight ({current:.1f}% vs target {target:.1f}%). "
-                f"Trim {target_ticker} by ~{excess:.1f}%."
-            ),
-            priority=40,
-            composite_zscore=candidates[0].composite_zscore,
-        ))
+                f"{'Sell' if full_exit else 'Trim'} {c.ticker} by {trim_amount:.1f} pp"
+                f"{' (full exit)' if full_exit else ''}."
+            )
+            out.append(Action(
+                kind=ActionKind.SELL if full_exit else ActionKind.TRIM,
+                trigger=Trigger.COMPOSITION_REBALANCE,
+                ticker=c.ticker,
+                target_slot_kind=kind,
+                magnitude_pct=-trim_amount,
+                narrative=narrative,
+                priority=40,
+                composite_zscore=c.composite_zscore,
+            ))
+            excess_remaining -= trim_amount
     return out
 
 
