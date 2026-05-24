@@ -46,6 +46,7 @@ class FilledSlot:
                     "score_rank": p.score_rank,
                     "composite_zscore": p.composite_zscore,
                     "reasoning": p.reasoning,
+                    "latest_close": p.latest_close,
                 }
                 for p in self.picks
             ],
@@ -71,27 +72,37 @@ class ModelPortfolio:
 
 
 def _fetch_universe_pool() -> list[dict[str, Any]]:
-    """Latest factor score per ticker joined with ticker metadata.
+    """Latest factor score + ticker metadata + latest close.
 
-    One query for the whole module — categorization filters in memory. The
-    universe is ~3k rows so this is cheap and keeps the per-slot logic pure.
+    We only return rows with a usable ``latest_close`` — there's no point
+    recommending a ticker we can't price. The universe is ~3k rows so the
+    LATERAL is cheap.
     """
     from ..db.client import get_db
     sql = """
-        SELECT DISTINCT ON (fs.ticker)
-          fs.ticker,
-          fs.composite_zscore,
-          fs.recommendation,
-          fs.confidence,
+        SELECT
+          fs.ticker, fs.composite_zscore, fs.recommendation, fs.confidence,
           fs.value_score, fs.quality_score, fs.growth_score,
           fs.momentum_score, fs.sentiment_score, fs.technical_score,
           fs.raw_features,
           t.name, t.sector, t.industry, t.market_cap_value,
-          t.market_cap_bucket, t.is_etf, t.theme_weights
-        FROM factor_scores fs
+          t.market_cap_bucket, t.is_etf, t.theme_weights,
+          lc.close AS latest_close,
+          lc.date  AS latest_close_date
+        FROM (
+          SELECT DISTINCT ON (ticker) ticker, composite_zscore, recommendation, confidence,
+            value_score, quality_score, growth_score, momentum_score, sentiment_score, technical_score,
+            raw_features
+          FROM factor_scores ORDER BY ticker, computed_at DESC
+        ) fs
         JOIN tickers t ON t.ticker = fs.ticker
+        LEFT JOIN LATERAL (
+          SELECT close, date FROM prices_daily
+          WHERE ticker = fs.ticker AND close IS NOT NULL AND close <> 'NaN'::float8
+          ORDER BY date DESC LIMIT 1
+        ) lc ON TRUE
         WHERE t.in_universe = TRUE
-        ORDER BY fs.ticker, fs.computed_at DESC
+          AND lc.close IS NOT NULL
     """
     with get_db() as conn, conn.cursor() as cur:
         cur.execute(sql)

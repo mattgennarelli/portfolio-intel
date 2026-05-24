@@ -56,6 +56,7 @@ class AdvisorView:
     cash_balance: float = 0.0
     cash_weight_pct: float = 0.0
     positions: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    pick_prices: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -71,6 +72,7 @@ class AdvisorView:
             "cash_balance": self.cash_balance,
             "cash_weight_pct": self.cash_weight_pct,
             "positions": list(self.positions),
+            "pick_prices": self.pick_prices,
         }
 
 
@@ -275,6 +277,22 @@ def build_advisor_view(
         except Exception as exc:  # pragma: no cover
             log.warning("action persistence failed (continuing): %s", exc)
 
+    # Build the price map for every ticker we could possibly recommend.
+    # Start with last-close from the filled slots (already in the query),
+    # then overlay live prices for the subset that appears in actions (so BUY
+    # recommendations are intraday-accurate, not 1 day stale).
+    pick_prices: dict[str, float] = {}
+    for fs in model.filled_slots:
+        for p in fs.picks:
+            if p.latest_close is not None:
+                pick_prices[p.ticker] = float(p.latest_close)
+    action_tickers = {a.ticker for a in actions if a.ticker and a.ticker not in pick_prices}
+    action_tickers.update(p["ticker"] for p in positions_ui)
+    if action_tickers:
+        for t, lp in _live_prices(sorted(action_tickers)).items():
+            if lp is not None:
+                pick_prices[t] = float(lp)
+
     return AdvisorView(
         user_id=str(user_id),
         account_id=str(account_id) if account_id else None,
@@ -288,4 +306,5 @@ def build_advisor_view(
         cash_balance=cash_balance,
         cash_weight_pct=cash_pct,
         positions=tuple(positions_ui),
+        pick_prices=pick_prices,
     )

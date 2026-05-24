@@ -74,6 +74,7 @@ type AdvisorPayload = {
   cash_weight_pct: number;
   persisted_action_ids: string[];
   positions: Position[];
+  pick_prices: Record<string, number>;
 };
 
 type Position = {
@@ -215,9 +216,11 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
               const persistedId = view.persisted_action_ids[i];
               const totalValue = view.portfolio_value + view.cash_balance;
               const dollarDelta = (a.magnitude_pct / 100) * totalValue;
-              const posPrice = a.ticker
+              const heldPrice = a.ticker
                 ? view.positions.find((p) => p.ticker === a.ticker)?.price ?? null
                 : null;
+              const pickPrice = a.ticker ? view.pick_prices?.[a.ticker] ?? null : null;
+              const posPrice = heldPrice ?? pickPrice;
               const shareDelta = posPrice ? Math.round(dollarDelta / posPrice) : null;
               return (
                 <li key={i} className="rounded border border-white/5 bg-bg-subtle p-3">

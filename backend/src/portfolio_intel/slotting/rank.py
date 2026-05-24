@@ -37,6 +37,8 @@ class SlotPick:
         ticker: ticker symbol.
         score_rank: 1-indexed position inside the slot.
         composite_zscore: composite z, copied through from factor_scores.
+        latest_close: latest close from prices_daily — None if unavailable
+            (in which case the pick should be filtered out upstream).
         reasoning: short rationale specific to the slot kind.
         raw: the underlying row passed in (kept opaque so callers can render it).
     """
@@ -46,6 +48,7 @@ class SlotPick:
     composite_zscore: float | None
     reasoning: str
     raw: dict[str, Any]
+    latest_close: float | None = None
 
 
 def _z(row: dict[str, Any]) -> float:
@@ -92,6 +95,7 @@ def rank_for_broad_core(candidates: list[dict[str, Any]], *, picks_wanted: int =
                 composite_zscore=_f(row.get("composite_zscore")),
                 reasoning="canonical broad-market ETF",
                 raw=row,
+                latest_close=_f(row.get("latest_close")),
             ))
             seen.add(tk)
             rank += 1
@@ -108,6 +112,7 @@ def rank_for_broad_core(candidates: list[dict[str, Any]], *, picks_wanted: int =
             composite_zscore=_f(row.get("composite_zscore")),
             reasoning="broad-equity fallback (no canonical hit)",
             raw=row,
+            latest_close=_f(row.get("latest_close")),
         ))
         rank += 1
     return picks
@@ -153,6 +158,7 @@ def rank_for_sector_growth(
             composite_zscore=_f(row.get("composite_zscore")),
             reasoning=reason,
             raw=row,
+            latest_close=_f(row.get("latest_close")),
         ))
     return picks
 
@@ -175,6 +181,7 @@ def rank_for_individual_core(
             composite_zscore=_f(row.get("composite_zscore")),
             reasoning=f"large/mega-cap, composite z {_z(row):+.2f}",
             raw=row,
+            latest_close=_f(row.get("latest_close")),
         )
         for i, row in enumerate(stocks[:picks_wanted], start=1)
     ]
@@ -210,6 +217,7 @@ def rank_for_individual_upside(
                 else "upside candidate"
             ),
             raw=row,
+            latest_close=_f(row.get("latest_close")),
         ))
     return picks
 
@@ -237,6 +245,7 @@ def rank_for_defensive(
                 composite_zscore=_f(row.get("composite_zscore")),
                 reasoning="canonical defensive ETF",
                 raw=row,
+                latest_close=_f(row.get("latest_close")),
             ))
             seen.add(tk)
             if len(picks) >= picks_wanted:
@@ -256,5 +265,6 @@ def rank_for_defensive(
             composite_zscore=_f(row.get("composite_zscore")),
             reasoning=f"defensive sector ({row.get('sector')})",
             raw=row,
+            latest_close=_f(row.get("latest_close")),
         ))
     return picks
