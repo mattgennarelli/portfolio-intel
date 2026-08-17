@@ -24,8 +24,25 @@ def test_sell_when_z_low_and_held():
     assert bucket_for_zscore(-2.0, held=True) == "STRONG_SELL"
 
 
-def test_add_when_held_and_modest_positive():
-    assert bucket_for_zscore(0.5, held=True) == "ADD"
+def test_add_when_held_modest_positive_and_underweight():
+    """Per ADR 011, ADD only fires when conviction is positive AND the position
+    is meaningfully underweight (drift_pp < DRIFT_UNDERWEIGHT_PP). At target,
+    a modest positive z stays HOLD — winners don't get added to mechanically."""
+    assert bucket_for_zscore(0.5, held=True, drift_pp=-2.0) == "ADD"
+
+
+def test_hold_when_held_modest_positive_at_target():
+    assert bucket_for_zscore(0.5, held=True, drift_pp=0.0) == "HOLD"
+    assert bucket_for_zscore(0.5, held=True) == "HOLD"  # drift_pp=None → HOLD
+
+
+def test_trim_when_held_negative_z_and_overweight():
+    """Inverse of ADD: weak conviction + overweight → TRIM."""
+    assert bucket_for_zscore(-0.4, held=True, drift_pp=8.0) == "TRIM"
+
+
+def test_trim_default_when_held_negative_z_no_drift():
+    assert bucket_for_zscore(-0.4, held=True) == "TRIM"
 
 
 def test_hold_when_z_near_zero():
