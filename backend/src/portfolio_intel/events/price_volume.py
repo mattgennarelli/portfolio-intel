@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -23,15 +24,25 @@ def detect(ticker: str, *, since: datetime) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     rets = closes.pct_change()
     for d, ret in rets.items():
-        if ret is None or abs(ret) * 100 < TIER1_PRICE_MOVE_TRIGGER_PCT:
+        # NaN sneaks in on the first row of pct_change() and on bad/missing data;
+        # Postgres rejects NaN in JSON columns, so coerce + skip here.
+        if ret is None:
+            continue
+        try:
+            r = float(ret)
+        except (TypeError, ValueError):
+            continue
+        if math.isnan(r) or math.isinf(r):
+            continue
+        if abs(r) * 100 < TIER1_PRICE_MOVE_TRIGGER_PCT:
             continue
         evt = {
-            "event_type": "price_anomaly_up" if ret > 0 else "price_anomaly_down",
+            "event_type": "price_anomaly_up" if r > 0 else "price_anomaly_down",
             "occurred_at": datetime.combine(d, datetime.min.time()),
             "source": "yfinance",
             "source_url": None,
-            "materiality_score": min(0.5 + abs(ret), 1.0),
-            "raw_data": {"return_pct": float(ret * 100)},
+            "materiality_score": min(0.5 + abs(r), 1.0),
+            "raw_data": {"return_pct": r * 100},
         }
         out.append(evt)
     return out
