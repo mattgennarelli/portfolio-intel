@@ -1,4 +1,4 @@
-"""Sector → ETF mapping for shadow-mode forward return comparison."""
+"""Sector names and the sector → ETF mapping."""
 
 from __future__ import annotations
 
@@ -24,5 +24,6 @@ def normalize_sector(raw: str | None) -> str | None:
         "Consumer Cyclical": "Consumer Discretionary",
         "Consumer Defensive": "Consumer Staples",
         "Basic Materials": "Materials",
+        "Financial Services": "Financials",
     }
     return aliases.get(raw, raw)

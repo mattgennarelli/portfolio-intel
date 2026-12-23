@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 import yfinance as yf
 
+from ..utils.sectors import normalize_sector
 from .base import DataClient, with_retries
 
 log = logging.getLogger(__name__)
@@ -64,7 +65,7 @@ class YFinanceClient(DataClient):
         return {
             "ticker": ticker,
             "name": info.get("longName") or info.get("shortName"),
-            "sector": info.get("sector"),
+            "sector": normalize_sector(info.get("sector")),
             "industry": info.get("industry"),
             "market_cap_value": info.get("marketCap"),
             "exchange": info.get("exchange"),
@@ -77,10 +78,6 @@ class YFinanceClient(DataClient):
         """Best-effort fundamentals snapshot. Returns latest values usable by the factor engine."""
         t = yf.Ticker(ticker)
         info = t.info or {}
-        try:
-            financials = t.financials.to_dict() if hasattr(t, "financials") else {}
-        except Exception:
-            financials = {}
         return {
             "pe_ttm": info.get("trailingPE"),
             "ps_ttm": info.get("priceToSalesTrailing12Months"),
