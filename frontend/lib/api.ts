@@ -46,16 +46,6 @@ export const createTransaction = (body: {
 }) => apiFetch("/transactions", { method: "POST", body });
 export const listTransactions = (accountId: string, limit = 500) =>
   apiFetch(`/transactions?account_id=${accountId}&limit=${limit}`);
-export const getCandidates = (
-  opts: { limit?: number; asset?: "stock" | "etf"; themeFilter?: boolean } = {},
-) => {
-  const p = new URLSearchParams();
-  if (opts.limit) p.set("limit", String(opts.limit));
-  if (opts.asset) p.set("asset", opts.asset);
-  if (opts.themeFilter !== undefined) p.set("theme_filter", String(opts.themeFilter));
-  const qs = p.toString();
-  return apiFetch(`/portfolio/candidates${qs ? `?${qs}` : ""}`);
-};
 export const getThesis = (ticker: string) => apiFetch(`/theses/${ticker}`);
 export const getThesisHistory = (ticker: string) => apiFetch(`/theses/${ticker}/history`);
 export const listWatchlist = () => apiFetch("/watchlist");
