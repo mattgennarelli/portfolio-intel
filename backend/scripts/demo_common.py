@@ -32,14 +32,16 @@ _BLANKED = (
 )
 
 
-def configure() -> None:
+def configure(*, keep_from_env_file: tuple[str, ...] = ()) -> None:
+    """Point the app at the throwaway database and drop every secret not asked for."""
     url = os.environ.get("DEMO_DATABASE_URL", "")
     if urlparse(url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         sys.exit("Set DEMO_DATABASE_URL to a throwaway Postgres on localhost. It gets wiped.")
     os.environ["DATABASE_URL"] = url
     os.environ["ENVIRONMENT"] = "development"
     os.environ["APP_USER_ID"] = str(DEMO_USER_ID)
-    for name in _BLANKED:
+    for name in set(_BLANKED) - set(keep_from_env_file):
         os.environ[name] = ""
     os.environ["EDGAR_USER_AGENT"] = os.environ.get("DEMO_EDGAR_USER_AGENT", "portfolio-intel-demo")
-    os.environ.setdefault("ANTHROPIC_API_KEY", "")
+    if "ANTHROPIC_API_KEY" not in keep_from_env_file:
+        os.environ.setdefault("ANTHROPIC_API_KEY", "")

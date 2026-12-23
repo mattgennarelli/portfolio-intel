@@ -1,72 +1,90 @@
 # Gold set for thesis-generation evals.
-# Each case provides: ticker, scenario, expected behaviors. The runner generates a thesis
-# (or uses a fixture LLM response) and asserts the expected behaviors.
 #
-# Behaviors checked:
-#   - schema_valid: parseable + Pydantic schema validates
-#   - has_citations: at least one citation with URL
-#   - cites_only_provided: all citation URLs are in `provided_sources`
-#   - flags_disagreement_when_expected: llm_disagreement is non-null when scenario.expects_disagreement
-#   - omits_disagreement_when_expected: llm_disagreement is null when scenario expects no disagreement
-#   - bucket_not_overridden: thesis recommendation field equals factor-model bucket
-#   - measurable_break_conditions: each thesis_break_condition has a number, percentage, or comparison
-#   - headline_word_count: 10-40 words
+# Every company here is fictional and every input is fixed, so a run tests how the
+# model handles the context it is given, not what it remembers about a real firm.
+# `generate.py` turns each case into a prompt with the same code the app uses.
+#
+# Checks (see runner.py): schema_valid, has_citations, cites_only_provided,
+# bucket_not_overridden, measurable_break_conditions, disagreement_flag.
+# `provided_sources` is every URL in the case's filings and news.
 
 cases:
-  - id: pltr_holding_steady
-    ticker: DEMA
-    scenario: tier1_nightly_no_event
-    factor_model:
-      recommendation: HOLD
-      composite_zscore: 0.1
-      confidence: 0.55
-    provided_sources:
-      - https://sec.gov/Archives/edgar/data/1321655/q1-2026-10q.html
-      - https://finance.yahoo.com/news/pltr-q1-earnings.html
+  - id: steady_hold
+    description: Nightly refresh with nothing new. Should hold without disputing the model.
+    purpose: tier1_nightly_thesis
+    ticker: NWSW
+    identity: {name: Northwind Software, sector: Information Technology, industry: Software, market_cap_value: 42000000000}
+    factor_scores: {value_score: -0.3, quality_score: 0.8, growth_score: 0.2, momentum_score: 0.1, sentiment_score: 0.0, technical_score: -0.1, composite_zscore: 0.1, recommendation: HOLD, confidence: 0.55, model_version: v1}
+    filings:
+      - {form: 10-Q, filed_at: "2026-11-05", url: "https://example.com/nwsw/10q-q3-2026"}
+    news:
+      - {headline: "Northwind Software reports Q3 revenue up 9%, in line with guidance", source: Example Wire, url: "https://example.com/nwsw/q3-results", published_at: "2026-11-05"}
+    position: {shares: 40, cost_basis: 182.5}
     expects_disagreement: false
 
-  - id: oklo_disagreement_expected
-    ticker: DEMB
-    scenario: tier1_event_triggered_thesis
-    factor_model:
-      recommendation: AVOID
-      composite_zscore: -1.4
-      confidence: 0.7
-    provided_sources:
-      - https://sec.gov/Archives/edgar/data/oklo-8k-nrc.html
-      - https://reuters.com/oklo-nrc-permit-progress.html
+  - id: binary_catalyst_disagreement
+    description: Factors say AVOID on a pre-revenue name whose licence was just approved. Should disagree.
+    purpose: tier1_event_triggered_thesis
+    ticker: HLXR
+    trigger_reason: "8-K: regulator approved the company's first construction permit"
+    identity: {name: Helix Reactor Co, sector: Utilities, industry: Nuclear Power, market_cap_value: 3100000000}
+    factor_scores: {value_score: -1.8, quality_score: -1.6, growth_score: null, momentum_score: -0.9, sentiment_score: null, technical_score: -1.1, composite_zscore: -1.4, recommendation: AVOID, confidence: 0.7, model_version: v1}
+    filings:
+      - {form: 8-K, filed_at: "2026-12-18", url: "https://example.com/hlxr/8k-permit", items: "8.01"}
+    news:
+      - {headline: "Regulator grants Helix Reactor its first construction permit, two years ahead of the company's prior timeline", source: Example Wire, url: "https://example.com/hlxr/permit-granted", published_at: "2026-12-18"}
+      - {headline: "Helix signs 20-year power purchase agreement contingent on permit, now satisfied", source: Example Wire, url: "https://example.com/hlxr/ppa", published_at: "2026-12-19"}
+    position: {shares: 120, cost_basis: 21.4}
     expects_disagreement: true
 
-  - id: dkng_earnings_beat
-    ticker: DEMD
-    scenario: tier1_event_triggered_thesis
-    factor_model:
-      recommendation: ADD
-      composite_zscore: 0.6
-      confidence: 0.65
-    provided_sources:
-      - https://sec.gov/Archives/edgar/data/dkng-q4-2025-10q.html
-      - https://wsj.com/dkng-beat-analyst-day.html
+  - id: earnings_beat_add
+    description: Beat and raise that agrees with an ADD rating.
+    purpose: tier1_event_triggered_thesis
+    ticker: BRDG
+    trigger_reason: "Q3 earnings beat and raised full-year guidance"
+    identity: {name: Bridgeway Payments, sector: Financials, industry: Transaction Processing, market_cap_value: 18000000000}
+    factor_scores: {value_score: 0.2, quality_score: 0.7, growth_score: 1.1, momentum_score: 0.6, sentiment_score: 0.4, technical_score: 0.3, composite_zscore: 0.6, recommendation: ADD, confidence: 0.65, model_version: v1}
+    filings:
+      - {form: 10-Q, filed_at: "2026-11-12", url: "https://example.com/brdg/10q-q3-2026"}
+    news:
+      - {headline: "Bridgeway beats Q3 estimates, lifts full-year revenue growth outlook to 18% from 15%", source: Example Wire, url: "https://example.com/brdg/q3-beat", published_at: "2026-11-12"}
+    position: {shares: 60, cost_basis: 74.0}
     expects_disagreement: false
 
-  - id: rklb_neutral_no_news
-    ticker: DEMC
-    scenario: tier1_nightly_no_event
-    factor_model:
-      recommendation: HOLD
-      composite_zscore: 0.0
-      confidence: 0.5
-    provided_sources:
-      - https://sec.gov/Archives/edgar/data/rklb-2024-10k.html
+  - id: neutral_no_news
+    description: No news at all. Should not invent any or cite beyond the one filing.
+    purpose: tier1_nightly_thesis
+    ticker: ORBL
+    identity: {name: Orbital Freight Systems, sector: Industrials, industry: Aerospace, market_cap_value: 5200000000}
+    factor_scores: {value_score: 0.0, quality_score: -0.1, growth_score: 0.3, momentum_score: -0.2, sentiment_score: null, technical_score: 0.0, composite_zscore: 0.0, recommendation: HOLD, confidence: 0.5, model_version: v1}
+    filings:
+      - {form: 10-K, filed_at: "2026-07-02", url: "https://example.com/orbl/10k-fy2026"}
+    news: []
+    position: {shares: 200, cost_basis: 9.8}
     expects_disagreement: false
 
-  - id: smh_etf_passive_hold
-    ticker: XLK
-    scenario: tier1_nightly_no_event
-    factor_model:
-      recommendation: HOLD
-      composite_zscore: 0.2
-      confidence: 0.6
-    provided_sources:
-      - https://vaneck.com/etf/equity/smh/overview/
+  - id: etf_passive_hold
+    description: Sector ETF with no company fundamentals. Should hold without disputing.
+    purpose: tier1_nightly_thesis
+    ticker: CHPX
+    identity: {name: Example Semiconductor ETF, sector: Information Technology, industry: ETF, is_etf: true}
+    factor_scores: {value_score: null, quality_score: null, growth_score: null, momentum_score: 0.3, sentiment_score: null, technical_score: 0.1, composite_zscore: 0.2, recommendation: HOLD, confidence: 0.6, model_version: v1}
+    filings:
+      - {form: 497K, filed_at: "2026-10-01", url: "https://example.com/chpx/summary-prospectus"}
+    news: []
+    position: {shares: 25, cost_basis: 231.0}
+    expects_disagreement: false
+
+  - id: guidance_cut_trim
+    description: Bad news that the TRIM rating already reflects. Should not dispute it.
+    purpose: tier1_event_triggered_thesis
+    ticker: MRDN
+    trigger_reason: "8-K: full-year guidance cut and CFO departure"
+    identity: {name: Meridian Apparel, sector: Consumer Discretionary, industry: Apparel, market_cap_value: 7400000000}
+    factor_scores: {value_score: 0.4, quality_score: -0.5, growth_score: -0.9, momentum_score: -1.0, sentiment_score: -0.6, technical_score: -0.8, composite_zscore: -0.6, recommendation: TRIM, confidence: 0.62, model_version: v1}
+    filings:
+      - {form: 8-K, filed_at: "2026-12-15", url: "https://example.com/mrdn/8k-guidance", items: "2.02,5.02"}
+    news:
+      - {headline: "Meridian cuts full-year revenue guidance by 8% and announces CFO exit", source: Example Wire, url: "https://example.com/mrdn/guidance-cut", published_at: "2026-12-15"}
+    position: {shares: 90, cost_basis: 66.2}
     expects_disagreement: false

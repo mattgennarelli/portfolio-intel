@@ -16,7 +16,6 @@ from uuid import UUID
 
 from ..data.edgar_client import EdgarClient
 from ..data.finnhub_client import FinnhubClient
-from ..db.client import get_db
 from ..db.repositories import events as event_repo
 from ..db.repositories import factor_scores as score_repo
 from ..db.repositories import positions as position_repo
@@ -61,6 +60,13 @@ def _cached_static_block(info: dict[str, Any], ticker: str) -> str:
     fh = FinnhubClient()
     filings = edgar.get_recent_filings(ticker, since=(datetime.utcnow() - timedelta(days=180)).date())[:5]
     news = fh.get_company_news(ticker, since=(datetime.utcnow() - timedelta(days=30)).date())[:8]
+    return _format_static(info, ticker, filings, news)
+
+
+def _format_static(
+    info: dict[str, Any], ticker: str, filings: list[dict[str, Any]], news: list[dict[str, Any]]
+) -> str:
+    """Pure formatting, shared with the eval harness so both send the same shape."""
     return json.dumps(
         {
             "identity": {

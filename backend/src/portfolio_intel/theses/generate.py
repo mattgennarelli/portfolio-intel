@@ -26,6 +26,18 @@ def _load_prompt(name: str) -> str:
     return (PROMPTS_DIR / name).read_text()
 
 
+_TEMPLATES = {
+    "tier1_nightly_thesis": "tier1_deep.md",
+    "tier1_event_triggered_thesis": "event_triggered.md",
+    "tier2_promotion_thesis": "tier2_standard.md",
+    "weekly_digest": "weekly_digest.md",
+}
+
+
+def load_template(purpose: str) -> str:
+    return _load_prompt(_TEMPLATES.get(purpose, "tier1_deep.md"))
+
+
 def generate_thesis(
     *,
     user_id: UUID,
@@ -43,21 +55,14 @@ def generate_thesis(
         raise RuntimeError(f"No factor score for {ticker} — run scoring before thesis generation")
 
     system_prompt = _load_prompt("system_prompt.md")
-    purpose_to_template = {
-        "tier1_nightly_thesis": "tier1_deep.md",
-        "tier1_event_triggered_thesis": "event_triggered.md",
-        "tier2_promotion_thesis": "tier2_standard.md",
-        "weekly_digest": "weekly_digest.md",
-    }
-    extra_template = purpose_to_template.get(purpose, "tier1_deep.md")
-    extra_instruction = _load_prompt(extra_template)
+    extra_instruction = load_template(purpose)
 
     ctx = build_context(
         user_id=user_id, account_id=account_id, ticker=ticker, purpose=purpose, trigger_reason=trigger_reason
     )
     instruction = ctx["instruction"] + "\n\n" + extra_instruction
 
-    text, parsed = _call_with_retry(
+    _, parsed = _call_with_retry(
         llm,
         purpose=purpose,
         system_prompt=system_prompt,
