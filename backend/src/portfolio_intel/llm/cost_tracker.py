@@ -6,7 +6,6 @@ List-price USD per 1M tokens. Adjust here when Anthropic publishes new pricing.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
 from typing import Any
 
 from psycopg.types.json import Json
@@ -19,7 +18,7 @@ log = logging.getLogger(__name__)
 PRICING_PER_1M = {
     "claude-haiku-4-5-20251001": {"input": 1.0, "cached_input": 0.10, "output": 5.0},
     "claude-sonnet-4-6": {"input": 3.0, "cached_input": 0.30, "output": 15.0},
-    "claude-opus-4-7": {"input": 15.0, "cached_input": 1.50, "output": 75.0},
+    "claude-opus-4-7": {"input": 5.0, "cached_input": 0.50, "output": 25.0},
 }
 BATCH_DISCOUNT = 0.5
 
@@ -81,21 +80,20 @@ def log_cost(
                     Json(metadata) if metadata else None,
                 ),
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("llm_costs insert failed: %s", exc)
 
 
 def todays_total_usd() -> float:
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
                 SELECT COALESCE(SUM(cost_usd), 0) AS total
                 FROM llm_costs
                 WHERE occurred_at >= date_trunc('day', now())
                 """
-            )
-            row = cur.fetchone()
+        )
+        row = cur.fetchone()
     return float(row["total"]) if row else 0.0
 
 

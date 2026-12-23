@@ -40,7 +40,7 @@ class LLMClient:
         instruction: str,
         model: str | None = None,
         max_tokens: int = 4096,
-        temperature: float = 0.2,
+        temperature: float | None = None,
         ticker: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -58,12 +58,15 @@ class LLMClient:
         )
 
         t0 = time.monotonic()
+        # Opus 4.7 and later reject sampling parameters with a 400, so only send
+        # temperature when a caller asks for it on a model that accepts it.
+        sampling = {} if temperature is None else {"temperature": temperature}
         resp = self._client.messages.create(
             model=chosen_model,
             max_tokens=max_tokens,
-            temperature=temperature,
             system=system,
             messages=messages,
+            **sampling,
         )
         latency_ms = int((time.monotonic() - t0) * 1000)
 

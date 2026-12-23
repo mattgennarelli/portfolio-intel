@@ -1,4 +1,4 @@
-# Version: 2026-05-11-1
+# Version: 2026-12-23-1
 # Owner: theses
 # Cached: yes
 # Schema: backend/src/portfolio_intel/theses/schema.py:Thesis
@@ -58,14 +58,14 @@ You SHOULD flag disagreement when:
 - Factor model is bullish but recent qualitative data suggests deteriorating fundamentals not yet in numbers
 - Factor model is bearish but a narrative shift, regulatory development, or competitive change suggests turnaround
 - Model is confident but company is in transition (M&A, leadership change, business model pivot) where historical factors poorly predict forward outcomes
-- A pre-revenue or speculative name has its thesis driven by milestones the model can't quantify (e.g., NRC approval for DEMB)
+- A pre-revenue or speculative name has its thesis driven by milestones the model can't quantify (e.g., a reactor developer awaiting NRC approval)
 
 Do NOT flag disagreement when:
 - You just have a vague feeling
 - Data supports the model and you're trying to seem insightful
 - Disagreement is purely on time horizon, not direction
 
-When you flag disagreement, be specific. "The model misses that DEMB's value is binary on NRC pathway timing, not on factor exposures" is useful. "I'm not sure this is right" is not.
+When you flag disagreement, be specific. "The model misses that this company's value is binary on NRC pathway timing, not on factor exposures" is useful. "I'm not sure this is right" is not.
 
 ## Quality bar
 
