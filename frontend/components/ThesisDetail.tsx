@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ConvictionEditor } from "./ConvictionEditor";
 import { FactorScoreBreakdown } from "./FactorScoreBreakdown";
 import { RecommendationBadge } from "./RecommendationBadge";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 export function ThesisDetail({ thesis }: { thesis: any }) {
   const [regenerating, setRegenerating] = useState(false);
@@ -35,13 +36,15 @@ export function ThesisDetail({ thesis }: { thesis: any }) {
             Generated {new Date(thesis.generated_at).toLocaleString()} · {thesis.trigger_reason || "scheduled"}
           </p>
         </div>
-        <button
-          onClick={regenerate}
-          disabled={regenerating}
-          className="rounded border border-white/10 px-3 py-2 text-xs hover:border-accent-blue/40 disabled:opacity-50"
-        >
-          {regenerating ? "Queued…" : "Regenerate (Opus)"}
-        </button>
+        {DEMO_MODE ? null : (
+          <button
+            onClick={regenerate}
+            disabled={regenerating}
+            className="rounded border border-white/10 px-3 py-2 text-xs hover:border-accent-blue/40 disabled:opacity-50"
+          >
+            {regenerating ? "Queued…" : "Regenerate (Opus)"}
+          </button>
+        )}
       </header>
 
       {thesis.factor_scores ? <FactorScoreBreakdown scores={thesis.factor_scores} /> : null}
@@ -99,7 +102,9 @@ export function ThesisDetail({ thesis }: { thesis: any }) {
         </ul>
       </section>
 
-      <ConvictionEditor ticker={thesis.ticker} initialOverride={thesis.user_thesis_overlay} />
+      {DEMO_MODE ? null : (
+        <ConvictionEditor ticker={thesis.ticker} initialOverride={thesis.user_thesis_overlay} />
+      )}
     </div>
   );
 }

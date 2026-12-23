@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { patchProfile } from "@/lib/api";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 type ProfileSnapshot = {
   risk_tolerance?: number | null;
@@ -71,7 +72,7 @@ export function IPSForm({ initial }: { initial: ProfileSnapshot }) {
         Your stated portfolio policy. The PM advisor uses these as hard floors + caps; the residual is allocated by RT.
       </p>
 
-      <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
+      <fieldset disabled={DEMO_MODE} className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2">
         {/* Risk tolerance */}
         <div>
           <label className="block text-xs font-medium uppercase tracking-wide text-text-muted">
@@ -138,7 +139,7 @@ export function IPSForm({ initial }: { initial: ProfileSnapshot }) {
           set={setMaxSector}
           hint="Cap on any one GICS sector across the whole composition."
         />
-      </div>
+      </fieldset>
 
       {/* Summary strip */}
       <div className="mt-6 rounded border border-white/5 bg-bg-subtle p-3 text-xs text-text-muted">
@@ -155,7 +156,7 @@ export function IPSForm({ initial }: { initial: ProfileSnapshot }) {
         )}
       </div>
 
-      <div className="mt-6 flex items-center gap-3">
+      <div className={DEMO_MODE ? "hidden" : "mt-6 flex items-center gap-3"}>
         <button
           onClick={save}
           disabled={saving}

@@ -1,6 +1,12 @@
+import { DEMO_MODE } from "./demo-mode";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export async function apiFetch(path: string, opts: { method?: string; body?: any; token?: string } = {}) {
+  if (DEMO_MODE) {
+    const { demoFetch } = await import("./demo");
+    return demoFetch(path, opts.method || "GET");
+  }
   const token = opts.token || process.env.PORTFOLIO_INTEL_DEV_TOKEN || "dev";
   const res = await fetch(`${API_BASE}${path}`, {
     method: opts.method || "GET",

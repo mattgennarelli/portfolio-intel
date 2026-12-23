@@ -23,8 +23,7 @@ export default async function AdvisorPage() {
     <div>
       <h1 className="text-xl font-semibold">PM Advisor</h1>
       <p className="mt-1 text-sm text-text-muted">
-        Composition-first view: regime → model composition → diff → action chips.
-        Existing Holdings + Universe tabs still work as the inspect tier.
+        Market regime → model composition → difference from your holdings → suggested actions.
       </p>
       <div className="mt-6">
         <AdvisorView initial={view} />

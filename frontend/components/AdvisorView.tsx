@@ -8,6 +8,7 @@ import {
   updateActionState,
 } from "@/lib/api";
 import { TopPicks } from "./TopPicks";
+import { DEMO_MODE } from "@/lib/demo-mode";
 
 type Action = {
   kind: string;
@@ -198,7 +199,7 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
           <span className="text-sm text-text-muted">
             broad 200d {fmtPct(view.regime.broad_200d_return_pct)} · vol {view.regime.vol_regime}
           </span>
-          <span className="text-sm text-text-muted">cash {fmtPct(view.cash_weight_pct, 1)} of {fmtPct(view.composition.cash_pct, 1)} target</span>
+          <span className="text-sm text-text-muted">cash {view.cash_weight_pct.toFixed(1)}% of {view.composition.cash_pct.toFixed(1)}% target</span>
         </div>
         <p className="mt-3 text-sm text-text">{narration}</p>
       </section>
@@ -269,7 +270,7 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
                       ))}
                     </p>
                   )}
-                  {persistedId && (
+                  {persistedId && !DEMO_MODE && (
                     <div className="mt-2 flex gap-2 text-xs">
                       <button
                         onClick={() => setActionState(persistedId, "acted")}
@@ -756,6 +757,10 @@ function ThesisCard({
               </div>
             )}
           </div>
+        ) : DEMO_MODE ? (
+          <p className="mt-2 text-xs text-text-muted">
+            No LLM thesis was generated for this ticker. The summary above is computed from factor data.
+          </p>
         ) : (
           <div className="mt-2">
             <p className="text-xs text-text-muted">
