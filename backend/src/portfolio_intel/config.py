@@ -53,7 +53,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # Runtime
-    environment: str = "development"
+    # Anything but an explicit "development" is treated as production (no dev token).
+    environment: str = "production"
     app_user_id: str = ""
     daily_llm_cost_alert_usd: float = 5.00
     daily_llm_cost_hard_limit_usd: float = 20.00

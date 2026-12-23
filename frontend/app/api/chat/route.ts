@@ -1,5 +1,6 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { streamText } from "ai";
+import { requireOwner } from "@/lib/require-owner";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -10,6 +11,8 @@ When the user asks to update profile (themes, risk tolerance, constraints, convi
 summarize the proposed change so they can confirm in the dashboard.`;
 
 export async function POST(req: Request) {
+  const denied = await requireOwner();
+  if (denied) return denied;
   const { messages } = await req.json();
   const result = streamText({
     model: anthropic(process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6"),

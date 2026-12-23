@@ -1,3 +1,6 @@
+// Resolves to the cookie reader on the server and the browser client elsewhere (package.json "imports").
+import { sessionToken } from "#session-token";
+import { bearerToken } from "./access";
 import { DEMO_MODE } from "./demo-mode";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
@@ -7,12 +10,12 @@ export async function apiFetch(path: string, opts: { method?: string; body?: any
     const { demoFetch } = await import("./demo");
     return demoFetch(path, opts.method || "GET");
   }
-  const token = opts.token || process.env.PORTFOLIO_INTEL_DEV_TOKEN || "dev";
+  const token = opts.token || bearerToken(await sessionToken(), process.env.NODE_ENV);
   const res = await fetch(`${API_BASE}${path}`, {
     method: opts.method || "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     cache: "no-store",
