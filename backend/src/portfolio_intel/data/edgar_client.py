@@ -19,12 +19,14 @@ class EdgarClient(DataClient):
 
     def __init__(self) -> None:
         settings = get_settings()
+        if "@" not in settings.edgar_user_agent:
+            log.warning("EDGAR_USER_AGENT has no contact address; SEC may refuse requests with a 403")
         # edgartools reads identity from env or set_identity()
         os.environ.setdefault("EDGAR_IDENTITY", settings.edgar_user_agent)
         try:
             from edgar import set_identity
             set_identity(settings.edgar_user_agent)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("edgartools set_identity failed: %s", exc)
 
     def get_recent_filings(
@@ -44,7 +46,7 @@ class EdgarClient(DataClient):
         try:
             company = Company(ticker)
             filings = company.get_filings(form=types)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("edgar filings fetch failed for %s: %s", ticker, exc)
             return []
         out: list[dict[str, Any]] = []
@@ -64,7 +66,7 @@ class EdgarClient(DataClient):
                         "description": getattr(f, "primary_document_description", None),
                     }
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("edgar filing parse failed: %s", exc)
                 continue
         return out
@@ -100,6 +102,6 @@ class EdgarClient(DataClient):
             if f is None:
                 return None
             return f.text() if hasattr(f, "text") else None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("filing text fetch failed: %s", exc)
             return None

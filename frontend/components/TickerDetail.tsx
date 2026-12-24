@@ -566,6 +566,9 @@ export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesi
           <div className="space-y-2 text-sm leading-relaxed">
             <p className="font-medium">{thesis.headline}</p>
             <p className="whitespace-pre-wrap">{thesis.narrative}</p>
+            <p className="text-xs text-text-muted">
+              Written from factor scores, headlines and filing links. The model did not read the filings.
+            </p>
           </div>
         ) : (
           <p className="text-sm text-text-muted">No current thesis.</p>

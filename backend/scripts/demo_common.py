@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
 
+from dotenv import dotenv_values
+
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 DEMO_USER_ID = UUID("00000000-0000-4000-8000-000000000001")
 DEMO_ACCOUNT_ID = UUID("00000000-0000-4000-8000-000000000002")
 
@@ -42,6 +46,11 @@ def configure(*, keep_from_env_file: tuple[str, ...] = ()) -> None:
     os.environ["APP_USER_ID"] = str(DEMO_USER_ID)
     for name in set(_BLANKED) - set(keep_from_env_file):
         os.environ[name] = ""
-    os.environ["EDGAR_USER_AGENT"] = os.environ.get("DEMO_EDGAR_USER_AGENT", "portfolio-intel-demo")
+    # SEC wants a contact address and refuses some requests without one. It is
+    # only sent when a script asks for it, and never falls back to the app default.
+    agent = os.environ.get("DEMO_EDGAR_USER_AGENT")
+    if not agent and "EDGAR_USER_AGENT" in keep_from_env_file:
+        agent = os.environ.get("EDGAR_USER_AGENT") or dotenv_values(_ENV_FILE).get("EDGAR_USER_AGENT")
+    os.environ["EDGAR_USER_AGENT"] = agent or "portfolio-intel-demo"
     if "ANTHROPIC_API_KEY" not in keep_from_env_file:
         os.environ.setdefault("ANTHROPIC_API_KEY", "")

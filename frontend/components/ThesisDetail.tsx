@@ -89,14 +89,17 @@ export function ThesisDetail({ thesis }: { thesis: any }) {
       ) : null}
 
       <section className="rounded border border-white/10 bg-bg-card p-4">
-        <h3 className="text-xs uppercase text-text-muted">Citations</h3>
+        <h3 className="text-xs uppercase text-text-muted">Sources given to the model</h3>
+        <p className="mt-1 text-xs text-text-muted">
+          Headlines, plus form type, date and link for SEC filings. The model did not read the filings.
+        </p>
         <ul className="mt-2 space-y-2 text-sm">
           {thesis.citations?.map((c: any, i: number) => (
             <li key={i}>
               <a href={c.url} target="_blank" rel="noreferrer" className="text-accent-blue hover:underline">
                 [{c.type}] {c.published_at}
               </a>
-              {c.excerpt && <div className="mt-1 text-text-muted">“{c.excerpt}”</div>}
+              {c.excerpt && <div className="mt-1 text-text-muted">{c.excerpt}</div>}
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 # Portfolio Intel
 
-A personal investment intelligence platform built from primitives (Claude Agent SDK + custom data clients) — chose not to use LangGraph to avoid framework lock-in and keep prompt control direct. Features autonomous universe scanning across ~3000 US equities, statistically-grounded recommendations from a multi-factor engine (Phase 2: XGBoost-trained on 5 years of historical fundamentals with walk-forward validation), citation-grounded LLM theses with explicit disagreement detection, anomaly-trigger architecture for narrative discovery, multi-account aware position tracking, and a conversational profile management interface.
+A personal investment intelligence platform built from primitives (Claude Agent SDK + custom data clients) — chose not to use LangGraph to avoid framework lock-in and keep prompt control direct. Features autonomous universe scanning across ~3000 US equities, statistically-grounded recommendations from a multi-factor engine (Phase 2: XGBoost-trained on 5 years of historical fundamentals with walk-forward validation), LLM theses that cite headlines and filing links (the model does not read filing text) and flag when they would pick a different rating, anomaly-trigger architecture for narrative discovery, multi-account aware position tracking, and a conversational profile management interface.
 
 Production infrastructure: gold-set eval harness blocking deploys on regression, prompt caching + Batch API architecture (designed for ~85% cost reduction on nightly runs), Logfire observability on every LLM call, ADRs for non-obvious decisions, public [FAILURES.md](./FAILURES.md) log of every production issue encountered and resolved.
 
@@ -10,7 +10,7 @@ Production infrastructure: gold-set eval harness blocking deploys on regression,
 
 ## Why this exists
 
-Anthropic launched Claude for Financial Services in May 2026 targeting institutional buyers (Goldman, JPM, Citi, AIG). Consumer products like Fiscal.ai (formerly Finchat) are reactive chatbots over financial data — you ask, they answer. No retail product currently offers **autonomous push-based, citation-grounded thesis maintenance with anomaly-triggered narrative discovery and conversational profile management**. This system fills that gap.
+Anthropic launched Claude for Financial Services in May 2026 targeting institutional buyers (Goldman, JPM, Citi, AIG). Consumer products like Fiscal.ai (formerly Finchat) are reactive chatbots over financial data — you ask, they answer. No retail product currently offers **autonomous push-based, source-linked thesis maintenance with anomaly-triggered narrative discovery and conversational profile management**. This system fills that gap.
 
 Built as:
 1. A personal portfolio management tool
@@ -62,6 +62,8 @@ Built as:
                               │ (Next.js + chat) │
                               └──────────────────┘
 ```
+
+Theses are written from factor scores, news headlines and filing metadata (form type, date, link). The model does not read filing text.
 
 Full architecture: [ARCHITECTURE.md](./ARCHITECTURE.md). Phase plan: [ROADMAP.md](./ROADMAP.md). Decision history: [ADRs/](./ADRs/).
 
