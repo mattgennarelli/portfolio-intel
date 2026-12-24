@@ -26,7 +26,7 @@ Python 3.11 and FastAPI in `backend/`, Next.js in `frontend/`.
 
 ## Three decisions
 
-**1. The factor model decides, the LLM explains.** Six factor groups (value 0.20, quality 0.20, growth 0.15, momentum 0.20, sentiment 0.15, technical 0.10) are z-scored within sector and combined into one score, which maps to a rating. Funds are scored on their own features. Claude receives the rating as input and may only say it disagrees, naming the rating it would pick. ([ADR 010](ADRs/010-llm-as-synthesis-not-decision.md), `factors/`)
+**1. The factor model decides, the LLM explains.** Six factor groups (value 0.20, quality 0.20, growth 0.15, momentum 0.20, sentiment 0.15, technical 0.10) are z-scored within sector (sectors with fewer than 20 stocks are pooled together) and combined into one score, which maps to a rating. Funds are scored on their own features. Claude receives the rating as input and may only say it disagrees, naming the rating it would pick. ([ADR 010](ADRs/010-llm-as-synthesis-not-decision.md), `factors/`)
 
 **2. One shared score, a rating per holder.** The stored score knows nothing about anyone's positions. When a holding is read, its rating is recomputed with the holder's drift from target, so two users can see HOLD and TRIM for the same score. (`portfolio/snapshot.py`)
 
