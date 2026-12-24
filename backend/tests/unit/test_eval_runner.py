@@ -20,7 +20,7 @@ def _response(case, **overrides):
     citation = {"type": "sec_filing", "url": prompts.provided_sources(case)[0]}
     thesis = GOOD | {"citations": [citation], "llm_disagreement": None} | overrides
     if case["expects_disagreement"] and "llm_disagreement" not in overrides:
-        thesis["llm_disagreement"] = "The factors miss the permit."
+        thesis["llm_disagreement"] = "HOLD, not AVOID: the factors miss the permit."
     return json.dumps(thesis)
 
 

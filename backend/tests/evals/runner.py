@@ -13,11 +13,12 @@ from pydantic import ValidationError
 
 from portfolio_intel.theses.generate import _extract_json
 from portfolio_intel.theses.schema import Thesis
+from portfolio_intel.theses.weight_check import weight_errors
 
 from . import prompts
 from .citation_correctness import check_cites_only_provided, check_has_citations
 from .hallucination_check import check_bucket_not_overridden, check_measurable_break_conditions
-from .recommendation_appropriateness import check_disagreement_flag
+from .recommendation_appropriateness import check_disagreement_flag, check_disagreement_names_bucket
 
 REGENERATE = "Regenerate with: python -m tests.evals.generate (calls the paid API)"
 
@@ -34,6 +35,12 @@ def run_case(case: dict[str, Any], response: str) -> dict[str, Any]:
         "bucket_not_overridden": check_bucket_not_overridden(thesis, case["factor_scores"]["recommendation"]),
         "measurable_break_conditions": check_measurable_break_conditions(thesis),
         "disagreement_flag": check_disagreement_flag(thesis, case["expects_disagreement"]),
+        "disagreement_names_bucket": check_disagreement_names_bucket(thesis, case["factor_scores"]["recommendation"]),
+        "weights_match_input": not weight_errors(
+            thesis,
+            current=case["position"].get("current_weight_pct"),
+            target=case["position"].get("target_weight_pct"),
+        ),
     }
     return {"id": case["id"], "checks": checks, "passed": all(checks.values())}
 

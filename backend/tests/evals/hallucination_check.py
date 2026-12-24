@@ -17,14 +17,35 @@ def check_bucket_not_overridden(thesis: dict[str, Any], expected_bucket: str) ->
     return True
 
 
-_NUMBER_OR_COMPARISON_RE = re.compile(
-    r"\d+(?:\.\d+)?\s?(?:%|pp|bps|x|months?|quarters?|years?)|(?:above|below|under|over|exceeds|falls below|drops by|grows by)",
+_MONTHS = r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)"
+_DATE_RE = re.compile(
+    rf"\b{_MONTHS}\.?\s+\d{{1,4}}\b|\b(?:FY\s?)?20\d\d\b|\bFY\s?\d\d\b|\bQ[1-4]\b|\b[1-4]Q\d\d\b|\b\d{{4}}-\d\d-\d\d\b"
+)
+# Digits that name something and measure nothing: filing items and forms, product names.
+_IDENTIFIER_RE = re.compile(
+    r"\bItem\s+\d+\.\d+|\b\d{1,2}-[KQ]\b|\bForm\s+\d+\b|\b(?!US\$)[A-Za-z]+-?\d[\w.-]*", re.IGNORECASE
+)
+_SPELLED = (
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+    r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
+)
+_UNITS = (
+    r"(?:days?|weeks?|months?|quarters?|years?|percent|percentage points?|points?|basis points?|bps|"
+    r"million|billion|trillion|thousand|times)"
+)
+_SPELLED_QUANTITY_RE = re.compile(
+    rf"\b{_SPELLED}(?:[- ]{_SPELLED})?[- ](?:(?:consecutive|straight|more|full|fiscal|calendar|trading|business)[- ])?{_UNITS}\b",
     re.IGNORECASE,
 )
 
 
+def is_measurable(condition: str) -> bool:
+    """True if the condition contains a quantity or a date."""
+    if _DATE_RE.search(condition) or _SPELLED_QUANTITY_RE.search(condition):
+        return True
+    return re.search(r"\d", _IDENTIFIER_RE.sub(" ", condition)) is not None
+
+
 def check_measurable_break_conditions(thesis: dict[str, Any]) -> bool:
     conditions = thesis.get("thesis_break_conditions") or []
-    if not conditions:
-        return False
-    return all(_NUMBER_OR_COMPARISON_RE.search(c or "") is not None for c in conditions)
+    return bool(conditions) and all(is_measurable(c or "") for c in conditions)

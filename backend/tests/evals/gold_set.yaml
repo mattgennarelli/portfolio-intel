@@ -5,7 +5,8 @@
 # `generate.py` turns each case into a prompt with the same code the app uses.
 #
 # Checks (see runner.py): schema_valid, has_citations, cites_only_provided,
-# bucket_not_overridden, measurable_break_conditions, disagreement_flag.
+# bucket_not_overridden, measurable_break_conditions, disagreement_flag,
+# disagreement_names_bucket, weights_match_input.
 # `provided_sources` is every URL in the case's filings and news.
 
 cases:
@@ -19,7 +20,7 @@ cases:
       - {form: 10-Q, filed_at: "2026-11-05", url: "https://example.com/nwsw/10q-q3-2026"}
     news:
       - {headline: "Northwind Software reports Q3 revenue up 9%, in line with guidance", source: Example Wire, url: "https://example.com/nwsw/q3-results", published_at: "2026-11-05"}
-    position: {shares: 40, cost_basis: 182.5}
+    position: {shares: 40, cost_basis: 182.5, current_weight_pct: 8.2, target_weight_pct: 7.5}
     expects_disagreement: false
 
   - id: binary_catalyst_disagreement
@@ -34,7 +35,7 @@ cases:
     news:
       - {headline: "Regulator grants Helix Reactor its first construction permit, two years ahead of the company's prior timeline", source: Example Wire, url: "https://example.com/hlxr/permit-granted", published_at: "2026-12-18"}
       - {headline: "Helix signs 20-year power purchase agreement contingent on permit, now satisfied", source: Example Wire, url: "https://example.com/hlxr/ppa", published_at: "2026-12-19"}
-    position: {shares: 120, cost_basis: 21.4}
+    position: {shares: 120, cost_basis: 21.4, current_weight_pct: 3.1, target_weight_pct: 3.0}
     expects_disagreement: true
 
   - id: earnings_beat_add
@@ -48,7 +49,7 @@ cases:
       - {form: 10-Q, filed_at: "2026-11-12", url: "https://example.com/brdg/10q-q3-2026"}
     news:
       - {headline: "Bridgeway beats Q3 estimates, lifts full-year revenue growth outlook to 18% from 15%", source: Example Wire, url: "https://example.com/brdg/q3-beat", published_at: "2026-11-12"}
-    position: {shares: 60, cost_basis: 74.0}
+    position: {shares: 60, cost_basis: 74.0, current_weight_pct: 6.4, target_weight_pct: 8.0}
     expects_disagreement: false
 
   - id: neutral_no_news
@@ -60,7 +61,7 @@ cases:
     filings:
       - {form: 10-K, filed_at: "2026-07-02", url: "https://example.com/orbl/10k-fy2026"}
     news: []
-    position: {shares: 200, cost_basis: 9.8}
+    position: {shares: 200, cost_basis: 9.8, current_weight_pct: 2.6, target_weight_pct: 3.0}
     expects_disagreement: false
 
   - id: etf_passive_hold
@@ -72,7 +73,7 @@ cases:
     filings:
       - {form: 497K, filed_at: "2026-10-01", url: "https://example.com/chpx/summary-prospectus"}
     news: []
-    position: {shares: 25, cost_basis: 231.0}
+    position: {shares: 25, cost_basis: 231.0, current_weight_pct: 9.5, target_weight_pct: 10.0}
     expects_disagreement: false
 
   - id: guidance_cut_trim
@@ -86,5 +87,5 @@ cases:
       - {form: 8-K, filed_at: "2026-12-15", url: "https://example.com/mrdn/8k-guidance", items: "2.02,5.02"}
     news:
       - {headline: "Meridian cuts full-year revenue guidance by 8% and announces CFO exit", source: Example Wire, url: "https://example.com/mrdn/guidance-cut", published_at: "2026-12-15"}
-    position: {shares: 90, cost_basis: 66.2}
+    position: {shares: 90, cost_basis: 66.2, current_weight_pct: 7.1, target_weight_pct: 4.0}
     expects_disagreement: false
