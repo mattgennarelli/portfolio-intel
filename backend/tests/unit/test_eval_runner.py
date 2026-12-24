@@ -26,12 +26,15 @@ def _response(case, **overrides):
 
 @pytest.fixture
 def record(tmp_path, monkeypatch):
-    def write(cases=None, prompt_hash=None):
+    def write(cases=None, prompt_hash=None, known=None):
         path = tmp_path / "fixtures.json"
         if cases is None:
             cases = {c["id"]: {"response": _response(c)} for c in prompts.load_gold_set()}
         path.write_text(json.dumps({"prompt_hash": prompt_hash or prompts.prompt_hash(), "cases": cases}))
         monkeypatch.setattr(prompts, "FIXTURES_PATH", path)
+        known_path = tmp_path / "known_failures.yaml"
+        known_path.write_text(json.dumps(known or {}))
+        monkeypatch.setattr(runner, "KNOWN_FAILURES_PATH", known_path)
 
     return write
 
@@ -54,6 +57,38 @@ def test_changed_prompt_fails(record):
 def test_one_missing_case_fails(record):
     cases = prompts.load_gold_set()[1:]
     record(cases={c["id"]: {"response": _response(c)} for c in cases})
+    assert runner.main() == 1
+
+
+def _failing_first_case():
+    """Fixtures where only the first case fails, on citing an invented source."""
+    cases = {c["id"]: {"response": _response(c)} for c in prompts.load_gold_set()}
+    first = prompts.load_gold_set()[0]
+    invented = [{"type": "news", "url": "https://example.com/made-up"}]
+    cases[first["id"]] = {"response": _response(first, citations=invented)}
+    return first["id"], cases
+
+
+def test_listed_failure_is_tolerated(record):
+    case_id, cases = _failing_first_case()
+    record(cases=cases, known={case_id: {"checks": ["cites_only_provided"]}})
+    assert runner.main() == 0
+
+
+def test_listed_case_failing_a_different_check_fails(record):
+    case_id, cases = _failing_first_case()
+    record(cases=cases, known={case_id: {"checks": ["measurable_break_conditions"]}})
+    assert runner.main() == 1
+
+
+def test_unlisted_failure_fails(record):
+    _, cases = _failing_first_case()
+    record(cases=cases)
+    assert runner.main() == 1
+
+
+def test_listed_case_that_now_passes_fails(record):
+    record(known={prompts.load_gold_set()[0]["id"]: {"checks": ["cites_only_provided"]}})
     assert runner.main() == 1
 
 

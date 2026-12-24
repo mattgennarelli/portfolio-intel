@@ -9,6 +9,7 @@ import json
 import sys
 from typing import Any
 
+import yaml
 from pydantic import ValidationError
 
 from portfolio_intel.theses.generate import _extract_json
@@ -20,6 +21,7 @@ from .citation_correctness import check_cites_only_provided, check_has_citations
 from .hallucination_check import check_bucket_not_overridden, check_measurable_break_conditions
 from .recommendation_appropriateness import check_disagreement_flag, check_disagreement_names_bucket
 
+KNOWN_FAILURES_PATH = prompts.EVALS_DIR / "known_failures.yaml"
 REGENERATE = "Regenerate with: python -m tests.evals.generate (calls the paid API)"
 
 
@@ -62,13 +64,29 @@ def main() -> int:
             continue
         results.append(run_case(case, recorded["response"]))
 
-    failed = [r for r in results if not r["passed"]]
-    print(f"Eval results: {len(results) - len(failed)} passed / {len(failed)} failed")
+    known = yaml.safe_load(KNOWN_FAILURES_PATH.read_text()) or {}
+    counts = {"PASS": 0, "KNOWN FAIL": 0, "FAIL": 0}
+    lines = []
     for r in results:
-        bad = [name for name, ok in r["checks"].items() if not ok]
-        detail = "" if r["passed"] else f": {', '.join(bad) or r['error']}"
-        print(f"  {'PASS' if r['passed'] else 'FAIL'} {r['id']}{detail}")
-    return 1 if failed or not results else 0
+        bad = sorted(name for name, ok in r["checks"].items() if not ok)
+        expected = known.pop(r["id"], None)
+        if r["passed"] and expected:
+            status, detail = "FAIL", "passes now: remove it from known_failures.yaml"
+        elif r["passed"]:
+            status, detail = "PASS", ""
+        elif expected and "error" not in r and bad == sorted(expected["checks"]):
+            status, detail = "KNOWN FAIL", ", ".join(bad)
+        else:
+            status, detail = "FAIL", ", ".join(bad) or r["error"]
+        counts[status] += 1
+        lines.append(f"  {status} {r['id']}" + (f": {detail}" if detail else ""))
+    for case_id in known:
+        counts["FAIL"] += 1
+        lines.append(f"  FAIL {case_id}: listed in known_failures.yaml but not in the gold set")
+
+    print(f"Eval results: {counts['PASS']} passed, {counts['KNOWN FAIL']} known failure, {counts['FAIL']} failed")
+    print("\n".join(lines))
+    return 1 if counts["FAIL"] or not results else 0
 
 
 if __name__ == "__main__":

@@ -1,0 +1,9 @@
+# Cases that fail today, kept visible instead of edited away.
+# CI fails if any other case or check fails, or if a listed case starts passing.
+
+binary_catalyst_disagreement:
+  checks: [measurable_break_conditions]
+  reason: >
+    One break condition has no number or date: "Construction permit is suspended,
+    rescinded, or materially amended at any point before first concrete pour".
+    The prompt requires one in every condition and the model did not comply.
