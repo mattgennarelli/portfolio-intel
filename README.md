@@ -94,6 +94,7 @@ The full app also needs a Supabase project: see [docs/deployment.md](docs/deploy
 - **The rating badge and the suggested action can disagree.** The badge comes from a ticker's score and drift; the action comes from the target mix. In the demo COST, JNJ, NVDA and XOM show HOLD with a TRIM action, CROX, HAE and XLU show HOLD with a BUY, and XLV shows AVOID with a BUY.
 - **Funds have no thesis** in the demo: there were no company filings to cite.
 - **The sentiment factor is empty** in the demo data.
+- **Sector scoring barely applies in the demo.** Only Information Technology has 20 or more stocks among the 97 tickers, so the other stocks are scored against one pooled group.
 - **A thesis keeps the rating it was written with,** even if the live rating later changes. If a ticker is held in two accounts, the ticker page uses the first account.
 
 ## License
