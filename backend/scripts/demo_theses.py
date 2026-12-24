@@ -26,26 +26,27 @@ from portfolio_intel.theses.generate import generate_thesis
 from portfolio_intel.theses.weight_check import weight_errors
 
 
-def check_sec_access(tickers: list[str]) -> None:
-    """Before any paid call: every stock must get filings back from SEC.
+def sourced_tickers(tickers: list[str]) -> list[str]:
+    """The holdings that get a thesis: no filings, no thesis. Run before any paid call.
 
-    Funds are skipped: they file none of the forms the thesis reads.
+    Funds file none of the forms the thesis reads, so they are left out. A stock
+    with no filings means SEC access is broken, and nothing is spent.
     """
     if "@" not in os.environ["EDGAR_USER_AGENT"]:
         sys.exit('Set EDGAR_USER_AGENT in .env to "portfolio-intel you@yourdomain" (SEC requires a contact).')
     since = date.today() - timedelta(days=180)
-    missing = [
-        t for t in tickers
-        if not ticker_repo.get_ticker(t)["is_etf"] and not EdgarClient().get_recent_filings(t, since=since)
-    ]
+    sourced = [t for t in tickers if EdgarClient().get_recent_filings(t, since=since)]
+    missing = [t for t in tickers if t not in sourced and not ticker_repo.get_ticker(t)["is_etf"]]
     if missing:
         sys.exit(f"SEC returned no filings for {', '.join(missing)}; not spending anything.")
+    for ticker in set(tickers) - set(sourced):
+        print(f"{ticker}: no filings, no thesis")
+    return sourced
 
 
 def main() -> None:
     tickers = [p["ticker"] for p in position_repo.list_for_account(DEMO_ACCOUNT_ID)]
-    check_sec_access(tickers)
-    for ticker in tickers:
+    for ticker in sourced_tickers(tickers):
         thesis = generate_thesis(user_id=DEMO_USER_ID, account_id=DEMO_ACCOUNT_ID, ticker=ticker)
         print(f"{ticker}: written (spent today ${cost_tracker.todays_total_usd():.3f})")
         weights = next(p for p in account_snapshot(DEMO_ACCOUNT_ID)["positions"] if p["ticker"] == ticker)
