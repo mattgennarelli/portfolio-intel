@@ -1,5 +1,7 @@
 # Architecture
 
+> **Design notes.** Parts describe planned work that is not built. The [README](./README.md) says what is.
+
 Deep-dive on how the system fits together. For the executive summary, see [README.md](./README.md). For decisions and tradeoffs, see [ADRs/](./ADRs/).
 
 ## System map
@@ -19,14 +21,14 @@ Deep-dive on how the system fits together. For the executive summary, see [READM
 │                   ├─ llm_costs               │    │   ├─ event detection     │    │   ├─ profile chat       │
 │                   ├─ job_runs                │    │   ├─ anomaly scanner     │    │   └─ scenarios (P2)     │
 │                   ├─ shadow_mode_runs        │    │   ├─ thesis generator    │    │                         │
-│                   └─ pgvector (P2 RAG)       │    │   ├─ alert pipeline      │    │  FastAPI HTTP API       │
+│                   └─ pgvector (planned)      │    │   ├─ alert pipeline      │    │  FastAPI HTTP API       │
 │                                              │    │   └─ shadow validator    │    │   (read + chat + admin) │
 └──────────────────────────────────────────────┘    │                          │    │                         │
                                                     │  Anthropic API           │    │                         │
                                                     │   ├─ Haiku 4.5 (triage)  │    │                         │
                                                     │   ├─ Sonnet 4.6 (thesis) │    │                         │
                                                     │   └─ Opus 4.7 (deep)     │    │                         │
-                                                    │   prompt cache + Batch   │    │                         │
+                                                    │   prompt caching         │    │                         │
                                                     └──────────────────────────┘    └─────────────────────────┘
 ```
 
@@ -51,9 +53,9 @@ The defining architectural choice. Cheap monitoring everywhere, expensive analys
 - Auto-prune after `expires_at` (30 days from promotion) if no triggers fired and user hasn't engaged
 - User can manually promote to Tier 1 (add as holding) or demote (`tier='dismissed'`)
 
-### Tier 1 — Holdings (8 today, multi-account)
+### Tier 1 — Holdings
 
-- Nightly thesis refresh via Anthropic Batch API (24h SLA — fine for overnight)
+- Nightly job regenerates a thesis on a triggering event, or after 90 days
 - Deep thesis (Opus 4.7) on event-triggered regeneration
 - All event triggers active including drift and rebalance window
 - Multi-account aware via `account_id`; cross-account exposure aggregated in dashboard
@@ -64,7 +66,7 @@ The system separates **decision** from **synthesis**. See [ADR 010](./ADRs/010-l
 
 ### Layer 1: factor computation
 
-For each ticker, compute six factor groups (all sector-adjusted percentiles, winsorized 1/99, z-scored within sector):
+For each ticker, compute six factor groups (winsorized 1/99 and z-scored within sector; sectors with fewer than 20 stocks are pooled):
 
 | Group | Inputs |
 |---|---|
@@ -77,7 +79,7 @@ For each ticker, compute six factor groups (all sector-adjusted percentiles, win
 
 ### Layer 2: composite score → recommendation bucket
 
-Composite = weighted sum of group z-scores. Weights live in `factor_weight_versions` table (versioned, swappable). v0 weights are literature-informed hand-tuned; Phase 2 trains XGBoost on FMP historical data with walk-forward validation.
+Composite = weighted sum of group z-scores. Weights live in the `factor_weight_versions` table. The current weights are hand-set and untested. Training them is planned.
 
 Bucket assignment is purely a function of `composite_zscore` and (for ADD/TRIM) whether the user holds the position. See [docs/recommendation-bucketing.md](./docs/recommendation-bucketing.md).
 
@@ -120,7 +122,7 @@ Schema: `events.cluster_id` → `event_clusters`; uniqueness on `alerts_sent (us
 
 ## Shadow-mode validation (pre-launch gate)
 
-The user explicitly required v0 hand-tuned weights to demonstrate directional alpha before live alerts ship. See [ADR 005](./ADRs/005-shadow-mode-validation.md).
+Planned gate, not yet run: the hand-set weights should show directional alpha before live alerts ship. See [ADR 005](./ADRs/005-shadow-mode-validation.md).
 
 1. Backfill: monthly factor scores for the universe from Jan 2024 → present
 2. For each historical recommendation, compute actual forward 30/60/90/180-day returns vs sector ETF
@@ -130,15 +132,12 @@ The user explicitly required v0 hand-tuned weights to demonstrate directional al
 
 Shadow data persists in `shadow_mode_runs` and is the comparison baseline when the ML model ships in Phase 2.
 
-## Cost engineering
+## Cost controls
 
-Designed to keep monthly LLM cost under $30 in v0:
-
-- **Prompt caching** on system prompt (5-min TTL refresh per run) and per-ticker context (refreshes weekly when fundamentals update). ~90% off cached input tokens.
-- **Batch API** for nightly Tier 1 thesis runs. ~50% off, 24h SLA acceptable for overnight job.
-- **Model routing:** Haiku 4.5 for triage/classification, Sonnet 4.6 standard, Opus 4.7 only for deep theses on events and weekly digest.
-- **Anomaly-trigger content fetch** (Phase 2): cheap signals continuously, expensive content fetch only on confirmed anomaly. See [ADR 007](./ADRs/007-anomaly-trigger-content-fetch.md).
-- **Cost tracking on every call** to `llm_costs`. Daily dashboard with hard limit (env var) for runaway protection.
+- Prompt caching on the system prompt and per-ticker context.
+- Model routing: Haiku for classification, Sonnet for routine theses, Opus for event-triggered theses and the digest.
+- Every call is logged to `llm_costs`, and calls are refused past a daily limit.
+- A Batch API wrapper exists (`llm/batch.py`) but nothing calls it yet.
 
 ## Multi-account from day one
 
@@ -151,12 +150,10 @@ Every relevant table has `account_id` from migration `0001`. See [ADR 006](./ADR
 
 ## Observability and evals
 
-Two artifacts non-negotiable from day one:
+Two pieces:
 
 1. **`llm_costs` table** logs every call with model, tokens, cost, purpose, latency. Daily query produces cost dashboard.
-2. **Eval harness** (`backend/tests/evals/`) runs a 40+ case gold set on every prompt version change. Blocks deploy on regression. Cases cover citation correctness, hallucination, recommendation appropriateness, and disagreement-flagging behavior.
-
-Production tracing: Logfire (Pydantic-native, simpler than LangSmith for Python-first stacks). See [ADR 011 — TBD] when Logfire is wired in.
+2. **Eval harness** (`backend/tests/evals/`): 6 cases with recorded responses, checking schema, citations, bucket override, break conditions, disagreement and stated weights. CI runs it without an API key.
 
 ## What's deliberately not in v0
 

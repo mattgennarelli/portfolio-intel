@@ -17,16 +17,21 @@ def test_sonnet_pricing_no_cache():
     assert cost == pytest.approx(0.001 * 3 + 0.0005 * 15, rel=1e-3)
 
 
-def test_caching_reduces_cost():
-    no_cache = estimate_cost(
+def test_cache_reads_are_added_not_subtracted_from_input():
+    """The API's `input_tokens` already excludes cached tokens."""
+    cost = estimate_cost(
         model="claude-sonnet-4-6",
-        input_tokens=10_000, output_tokens=500, cached_input_tokens=0,
+        input_tokens=515, output_tokens=1000, cached_input_tokens=1061,
     )
-    with_cache = estimate_cost(
+    assert cost == pytest.approx((515 * 3 + 1061 * 0.30 + 1000 * 15) / 1e6, abs=1e-6)
+
+
+def test_cache_writes_cost_more_than_input():
+    cost = estimate_cost(
         model="claude-sonnet-4-6",
-        input_tokens=10_000, output_tokens=500, cached_input_tokens=9_000,
+        input_tokens=515, output_tokens=1000, cached_input_tokens=0, cache_write_tokens=2539,
     )
-    assert with_cache < no_cache
+    assert cost == pytest.approx((515 * 3 + 2539 * 3.75 + 1000 * 15) / 1e6, abs=1e-6)
 
 
 def test_batch_halves_cost():

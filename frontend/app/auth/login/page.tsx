@@ -11,8 +11,13 @@ export default function Login() {
     e.preventDefault();
     setStatus("sending...");
     const sb = supabaseClient();
-    const { error } = await sb.auth.signInWithOtp({ email });
-    setStatus(error ? error.message : "check your email for a magic link");
+    const { error } = await sb.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false, emailRedirectTo: `${window.location.origin}/auth/callback` },
+    });
+    // Same message either way for unknown addresses, so the form does not reveal who has access.
+    const rejected = error && /signups not allowed/i.test(error.message);
+    setStatus(error && !rejected ? error.message : "if that address has access, a magic link is on its way");
   }
 
   return (

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ...db.client import get_db
 from ...db.repositories import tickers as ticker_repo
+from ...portfolio.snapshot import held_ratings
 from ..deps import CurrentUserId, pagination
 
 router = APIRouter()
@@ -17,7 +18,7 @@ router = APIRouter()
 @router.get("")
 def list_universe(
     user_id: CurrentUserId,
-    pag: dict = Depends(pagination),
+    pag: dict = Depends(pagination),  # noqa: B008
     sector: str | None = None,
     search: str | None = None,
 ) -> dict[str, Any]:
@@ -31,10 +32,9 @@ def list_universe(
         params.extend([f"%{search}%"] * 2)
     sql += " ORDER BY ticker LIMIT %s OFFSET %s"
     params.extend([pag["limit"], pag["offset"]])
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            rows = cur.fetchall()
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute(sql, params)
+        rows = cur.fetchall()
     return {"items": rows, "limit": pag["limit"], "offset": pag["offset"]}
 
 
@@ -48,18 +48,17 @@ def get_ticker(ticker: str, user_id: CurrentUserId) -> dict[str, Any]:
 
 @router.get("/{ticker}/anomalies")
 def get_anomalies(ticker: str, user_id: CurrentUserId, limit: int = 20) -> list[dict[str, Any]]:
-    with get_db() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
                 SELECT * FROM anomaly_scans
                 WHERE ticker = %s
                 ORDER BY scan_at DESC
                 LIMIT %s
                 """,
-                (ticker.upper(), limit),
-            )
-            return cur.fetchall()
+            (ticker.upper(), limit),
+        )
+        return cur.fetchall()
 
 
 _STOCK_SUBFACTOR_KEYS = (
@@ -189,6 +188,9 @@ def get_ticker_detail(ticker: str, user_id: CurrentUserId) -> dict[str, Any]:
         position = cur.fetchone()
 
     latest_close = price_rows[-1]["close"] if price_rows else None
+    held = held_ratings(user_id).get(tk)
+    if latest_score and held:
+        latest_score = {**latest_score, "recommendation": held}
 
     def _trailing_return(days: int) -> float | None:
         if not price_rows or latest_close is None or len(price_rows) <= days:

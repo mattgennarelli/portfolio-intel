@@ -93,7 +93,7 @@ def _fetch_business_description(ticker: str) -> str | None:
         info = yf.Ticker(ticker).info or {}
         desc = info.get("longBusinessSummary") or info.get("shortBusinessSummary")
         return desc
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("yfinance business description fetch failed for %s: %s", ticker, exc)
         return None
 

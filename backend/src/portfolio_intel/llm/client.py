@@ -40,7 +40,7 @@ class LLMClient:
         instruction: str,
         model: str | None = None,
         max_tokens: int = 4096,
-        temperature: float = 0.2,
+        temperature: float | None = None,
         ticker: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -58,27 +58,30 @@ class LLMClient:
         )
 
         t0 = time.monotonic()
+        # Opus 4.7 and later reject sampling parameters with a 400, so only send
+        # temperature when a caller asks for it on a model that accepts it.
+        sampling = {} if temperature is None else {"temperature": temperature}
         resp = self._client.messages.create(
             model=chosen_model,
             max_tokens=max_tokens,
-            temperature=temperature,
             system=system,
             messages=messages,
+            **sampling,
         )
         latency_ms = int((time.monotonic() - t0) * 1000)
 
         usage = resp.usage
         input_tokens = getattr(usage, "input_tokens", 0)
         output_tokens = getattr(usage, "output_tokens", 0)
-        cached_input_tokens = getattr(usage, "cache_read_input_tokens", 0) or getattr(
-            usage, "cache_creation_input_tokens", 0
-        )
+        cached_input_tokens = getattr(usage, "cache_read_input_tokens", 0) or 0
+        cache_write_tokens = getattr(usage, "cache_creation_input_tokens", 0) or 0
 
         cost = cost_tracker.estimate_cost(
             model=chosen_model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cached_input_tokens=cached_input_tokens,
+            cache_write_tokens=cache_write_tokens,
         )
         cost_tracker.log_cost(
             purpose=purpose,
@@ -90,7 +93,7 @@ class LLMClient:
             batch_api=False,
             latency_ms=latency_ms,
             ticker=ticker,
-            metadata=metadata,
+            metadata={**(metadata or {}), "cache_write_tokens": cache_write_tokens},
         )
 
         text = ""
@@ -105,6 +108,7 @@ class LLMClient:
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cached_input_tokens": cached_input_tokens,
+                "cache_write_tokens": cache_write_tokens,
             },
             "cost_usd": cost,
             "latency_ms": latency_ms,

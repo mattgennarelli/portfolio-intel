@@ -20,6 +20,7 @@ from typing import Any
 from uuid import UUID
 
 from ..composition.framework import CompositionSpec, Slot
+from ..factors.recommend import NO_BUY_RATINGS
 from .rank import (
     SlotPick,
     rank_for_broad_core,
@@ -47,6 +48,7 @@ class FilledSlot:
                     "composite_zscore": p.composite_zscore,
                     "reasoning": p.reasoning,
                     "latest_close": p.latest_close,
+                    "recommendation": p.raw.get("recommendation"),
                 }
                 for p in self.picks
             ],
@@ -151,6 +153,8 @@ def fill_composition(
         pool: optional pre-fetched candidate pool (used by tests).
     """
     pool = list(pool) if pool is not None else _fetch_universe_pool()
+    # Every slot pick, gap buy and "alternative" comes from this pool.
+    pool = [r for r in pool if r.get("recommendation") not in NO_BUY_RATINGS]
     held: frozenset[str] = frozenset()
     if user_id is not None:
         try:

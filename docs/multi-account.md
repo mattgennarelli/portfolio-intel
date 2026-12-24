@@ -1,5 +1,7 @@
 # Multi-account architecture
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How accounts work, why every table has `account_id`, and what cross-account analytics look like. See [ADR 006](../ADRs/006-multi-account-from-day-one.md) for the decision rationale.
 
 ## Account types

@@ -1,5 +1,7 @@
 # Anomaly detection
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How Tier 3 universe scanning works. See [ADR 003](../ADRs/003-three-tier-monitoring.md) for the broader monitoring architecture.
 
 ## Signals tracked per ticker

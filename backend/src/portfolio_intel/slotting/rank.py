@@ -192,12 +192,17 @@ def rank_for_individual_upside(
     *,
     picks_wanted: int = 3,
 ) -> list[SlotPick]:
-    """Speculative growth picks — high growth + momentum, smaller caps allowed.
+    """Speculative growth picks: mid, small and micro caps, by growth + momentum.
 
     Score = 1.0 × growth + 1.0 × momentum + 0.5 × composite_z. Ranks the result.
     Lower-confidence by design — these are the bets, not the foundation.
     """
-    stocks = [r for r in candidates if not _is_etf(r)]
+    # Same size rule the diff engine uses to file a holding under this slot, so
+    # that buying a pick actually fills it.
+    stocks = [
+        r for r in candidates
+        if not _is_etf(r) and _market_cap_bucket(r) in {"mid", "small", "micro"}
+    ]
     def score(r: dict[str, Any]) -> float:
         growth = _f(r.get("growth_score")) or 0.0
         mom = _f(r.get("momentum_score")) or 0.0

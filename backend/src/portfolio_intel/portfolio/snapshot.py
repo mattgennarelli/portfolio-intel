@@ -11,7 +11,32 @@ from typing import Any
 from uuid import UUID
 
 from ..db.client import get_db
+from ..db.repositories import positions as position_repo
 from ..db.repositories import transactions as tx_repo
+from ..factors.recommend import bucket_for_zscore
+
+
+def held_rating(position: dict[str, Any]) -> str | None:
+    """The rating for someone who owns this, computed on read.
+
+    `factor_scores` stores one position-neutral rating per ticker. For a held
+    stock the bucket also depends on how far this account is from its target.
+    Funds keep the stored rating.
+    """
+    if position["is_etf"] or position["composite_zscore"] is None or not position["shares"]:
+        return position["recommendation"]
+    return bucket_for_zscore(position["composite_zscore"], held=True, drift_pp=position["drift_pp"])
+
+
+def held_ratings(user_id: UUID) -> dict[str, str]:
+    """{ticker: held-aware rating} across the user's accounts, first account wins."""
+    ratings: dict[str, str] = {}
+    accounts = dict.fromkeys(str(p["account_id"]) for p in position_repo.list_for_user(user_id))
+    for account_id in accounts:
+        for p in account_snapshot(UUID(account_id))["positions"]:
+            if p["shares"] > 0 and p["recommendation"]:
+                ratings.setdefault(p["ticker"], p["recommendation"])
+    return ratings
 
 
 def account_snapshot(account_id: UUID) -> dict[str, Any]:
@@ -116,6 +141,7 @@ def account_snapshot(account_id: UUID) -> dict[str, Any]:
             p["target_dollars"] = None
             p["dollar_delta"] = None
             p["share_delta"] = None
+        p["recommendation"] = held_rating(p)
 
     cash_balance = float(tx_repo.cash_balance(account_id))
     total_deposits = float(tx_repo.total_deposits(account_id))

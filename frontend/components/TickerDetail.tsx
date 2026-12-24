@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { RecommendationBadge } from "./RecommendationBadge";
+import { Help, STOCK_RATING_HELP, ThesisDisclaimer } from "./Explainers";
 
 type FactorScore = {
   computed_at: string;
@@ -54,7 +55,8 @@ type Detail = {
 
 type Thesis = {
   ticker: string;
-  thesis: string | null;
+  headline: string | null;
+  narrative: string | null;
   generated_at: string | null;
 } | null;
 
@@ -334,8 +336,8 @@ const FUND_FIELDS: FundField[] = [
   { key: "roa", label: "ROA", fmt: (x) => `${(x * 100).toFixed(2)}%` },
   { key: "gross_margin", label: "Gross margin", fmt: (x) => `${(x * 100).toFixed(1)}%` },
   { key: "debt_to_equity", label: "Debt / Equity" },
-  { key: "revenue_growth_ttm", label: "Rev growth (TTM)", fmt: (x) => `${(x * 100).toFixed(1)}%` },
-  { key: "eps_growth_ttm", label: "EPS growth (TTM)", fmt: (x) => `${(x * 100).toFixed(1)}%` },
+  { key: "revenue_growth", label: "Rev growth (TTM)", fmt: (x) => `${(x * 100).toFixed(1)}%` },
+  { key: "earnings_growth", label: "EPS growth (TTM)", fmt: (x) => `${(x * 100).toFixed(1)}%` },
 ];
 
 const fmtAUM = (x: number) => {
@@ -360,7 +362,12 @@ const ETF_FUND_FIELDS: FundField[] = [
 export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesis }) {
   const { info, latest_score, latest_fundamentals, latest_close, returns_pct, position } = detail;
   const peerStats: PeerStats = detail.peer_stats ?? {};
-  const fund = latest_fundamentals?.data ?? {};
+  // FCF yield is not stored; derive it the same way the value factor does.
+  const stored = latest_fundamentals?.data ?? {};
+  const fund =
+    stored.fcf != null && stored.market_cap
+      ? { ...stored, fcf_yield: Number(stored.fcf) / Number(stored.market_cap) }
+      : stored;
 
   const returnDollars =
     position && position.cost_basis != null && latest_close != null
@@ -449,11 +456,15 @@ export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesi
           <div className="mb-3 flex items-center justify-between">
             <div className="text-xs font-semibold uppercase text-text-muted">Factor scores</div>
             {latest_score?.recommendation && (
-              <RecommendationBadge value={latest_score.recommendation} shareDelta={null} />
+              <span className="flex items-center gap-2 text-xs text-text-muted">
+                Stock rating
+                <RecommendationBadge value={latest_score.recommendation} shareDelta={null} />
+              </span>
             )}
           </div>
           {latest_score ? (
             <>
+              <Help text={STOCK_RATING_HELP} />
               <div className="mb-3 flex items-baseline gap-2">
                 <div className="text-[10px] uppercase text-text-muted">Composite z</div>
                 <div className={`font-mono text-2xl ${pctColor(Number(latest_score.composite_zscore))}`}>
@@ -556,8 +567,12 @@ export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesi
             history →
           </Link>
         </div>
-        {thesis?.thesis ? (
-          <p className="whitespace-pre-wrap text-sm leading-relaxed">{thesis.thesis}</p>
+        {thesis?.headline ? (
+          <div className="space-y-2 text-sm leading-relaxed">
+            <p className="font-medium">{thesis.headline}</p>
+            <p className="whitespace-pre-wrap">{thesis.narrative}</p>
+            <ThesisDisclaimer />
+          </div>
         ) : (
           <p className="text-sm text-text-muted">No current thesis.</p>
         )}

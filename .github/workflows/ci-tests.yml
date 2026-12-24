@@ -1,4 +1,4 @@
-name: CI — backend tests
+name: CI — tests
 
 on:
   push:
@@ -21,3 +21,22 @@ jobs:
       - name: Run unit tests
         working-directory: backend
         run: pytest tests/unit -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run frontend tests
+        run: npm test --workspace frontend
+      - name: Typecheck
+        run: npm run typecheck --workspace frontend
+      - name: Build the demo
+        run: npm run build --workspace frontend
+        env:
+          NEXT_PUBLIC_DEMO_MODE: "true"

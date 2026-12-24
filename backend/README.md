@@ -13,7 +13,7 @@ portfolio_intel/
 ├── db/                   # Supabase Postgres client + repositories
 ├── data/                 # yfinance, Finnhub, EDGAR, Quiver, FMP, etc.
 ├── factors/              # V/Q/G/M/S/T factor computations + scoring
-├── ml/                   # Phase 2 XGBoost training + inference
+├── ml/                   # XGBoost training + inference (planned, not used)
 ├── events/               # Event detection: filings, earnings, analyst, price, drift, etc.
 ├── anomaly/              # Tier 3 universe scanner + promotion logic
 ├── narrative/            # Phase 2 social narrative discovery
@@ -34,8 +34,7 @@ portfolio_intel/
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 cp ../.env.example ../.env  # fill in
-psql $DATABASE_URL -f src/portfolio_intel/db/migrations/0001_initial_schema.sql
-psql $DATABASE_URL -f src/portfolio_intel/db/migrations/0002_factor_weight_versions_seed.sql
+for f in src/portfolio_intel/db/migrations/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done
 python scripts/seed_universe.py
 pytest
 ```
@@ -51,10 +50,10 @@ python -m portfolio_intel.jobs.weekly_digest --dry-run
 ## Eval harness
 
 ```bash
-pytest tests/evals -v
+python -m tests.evals.runner
 ```
 
-Eval failures block deploys when prompts under `theses/prompts/` change.
+CI runs the recorded eval cases; see `tests/evals/known_failures.yaml` for the one that fails.
 
 ## Shadow validation
 

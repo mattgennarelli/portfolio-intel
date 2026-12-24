@@ -1,5 +1,7 @@
 # Shadow-mode validation
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 The pre-launch gate that proves v0 hand-tuned factor weights produce directional alpha. See [ADR 005](../ADRs/005-shadow-mode-validation.md) for decision rationale.
 
 ## Procedure

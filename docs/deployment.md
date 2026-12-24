@@ -1,5 +1,7 @@
 # Deployment
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How to set up the system from scratch — local dev, Supabase, secrets, Telegram, GitHub Actions cron, Vercel for the dashboard.
 
 ## Prerequisites
@@ -37,7 +39,7 @@ supabase start
 
 # Apply migrations
 psql $DATABASE_URL -f src/portfolio_intel/db/migrations/0001_initial_schema.sql
-psql $DATABASE_URL -f src/portfolio_intel/db/migrations/0002_factor_weight_versions.sql
+psql $DATABASE_URL -f src/portfolio_intel/db/migrations/0002_factor_weight_versions_seed.sql
 
 # Seed universe
 python scripts/seed_universe.py
@@ -104,7 +106,7 @@ Workflows:
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `ANTHROPIC_API_KEY` (server-side, for `/api/chat`)
    - `NEXT_PUBLIC_API_BASE_URL` (your FastAPI deployment URL)
-4. Deploy. Domain: configure `portfolio.matthewgennarelli.com` to point at Vercel via CNAME.
+4. Deploy. Add a custom domain if you want one.
 
 ## Backend hosting (FastAPI)
 
@@ -121,10 +123,9 @@ The cron jobs (GitHub Actions) do most of the heavy lifting and don't depend on 
 - [ ] Supabase migrations applied
 - [ ] Universe seeded (`scripts/seed_universe.py`)
 - [ ] Prices backfilled (`scripts/backfill_prices.py`)
-- [ ] Shadow mode validation passed (`scripts/run_shadow_validation.py`) — see `FAILURES.md` for tuning history
+- [ ] Shadow mode validation passed (`scripts/run_shadow_validation.py`) (not yet run)
 - [ ] Telegram bot configured and test alert delivered
 - [ ] Cron workflows enabled
-- [ ] Logfire dashboard accessible
 - [ ] Hard cost limit configured (`DAILY_LLM_COST_HARD_LIMIT_USD`)
 - [ ] User signed in to dashboard, default account created
 - [ ] First thesis generated and reviewed in dashboard

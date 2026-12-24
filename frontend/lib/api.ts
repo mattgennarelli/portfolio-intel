@@ -1,12 +1,21 @@
+// Resolves to the cookie reader on the server and the browser client elsewhere (package.json "imports").
+import { sessionToken } from "#session-token";
+import { bearerToken } from "./access";
+import { DEMO_MODE } from "./demo-mode";
+
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export async function apiFetch(path: string, opts: { method?: string; body?: any; token?: string } = {}) {
-  const token = opts.token || process.env.PORTFOLIO_INTEL_DEV_TOKEN || "dev";
+  if (DEMO_MODE) {
+    const { demoFetch } = await import("./demo");
+    return demoFetch(path, opts.method || "GET");
+  }
+  const token = opts.token || bearerToken(await sessionToken(), process.env.NODE_ENV);
   const res = await fetch(`${API_BASE}${path}`, {
     method: opts.method || "GET",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     cache: "no-store",
@@ -46,16 +55,6 @@ export const createTransaction = (body: {
 }) => apiFetch("/transactions", { method: "POST", body });
 export const listTransactions = (accountId: string, limit = 500) =>
   apiFetch(`/transactions?account_id=${accountId}&limit=${limit}`);
-export const getCandidates = (
-  opts: { limit?: number; asset?: "stock" | "etf"; themeFilter?: boolean } = {},
-) => {
-  const p = new URLSearchParams();
-  if (opts.limit) p.set("limit", String(opts.limit));
-  if (opts.asset) p.set("asset", opts.asset);
-  if (opts.themeFilter !== undefined) p.set("theme_filter", String(opts.themeFilter));
-  const qs = p.toString();
-  return apiFetch(`/portfolio/candidates${qs ? `?${qs}` : ""}`);
-};
 export const getThesis = (ticker: string) => apiFetch(`/theses/${ticker}`);
 export const getThesisHistory = (ticker: string) => apiFetch(`/theses/${ticker}/history`);
 export const listWatchlist = () => apiFetch("/watchlist");

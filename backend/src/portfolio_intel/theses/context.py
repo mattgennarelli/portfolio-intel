@@ -16,13 +16,13 @@ from uuid import UUID
 
 from ..data.edgar_client import EdgarClient
 from ..data.finnhub_client import FinnhubClient
-from ..db.client import get_db
 from ..db.repositories import events as event_repo
 from ..db.repositories import factor_scores as score_repo
 from ..db.repositories import positions as position_repo
 from ..db.repositories import theses as thesis_repo
 from ..db.repositories import tickers as ticker_repo
 from ..db.repositories import user_profiles as profile_repo
+from ..portfolio.snapshot import account_snapshot
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +44,13 @@ def build(
     recent_events = event_repo.list_recent_events(ticker, since=datetime.utcnow() - timedelta(days=60))
     positions = [p for p in position_repo.list_for_account(account_id) if p["ticker"] == ticker]
     position = positions[0] if positions else None
+    if position:
+        # The same weight the dashboard shows, so the thesis and the UI agree.
+        current = next(
+            (p["current_weight_pct"] for p in account_snapshot(account_id)["positions"] if p["ticker"] == ticker),
+            None,
+        )
+        position = {**position, "current_weight_pct": None if current is None else round(current, 2)}
 
     cached_static = _cached_static_block(info, ticker)
     dynamic = _dynamic_block(score, recent_events, position, prior_thesis, profile, override)
@@ -61,6 +68,13 @@ def _cached_static_block(info: dict[str, Any], ticker: str) -> str:
     fh = FinnhubClient()
     filings = edgar.get_recent_filings(ticker, since=(datetime.utcnow() - timedelta(days=180)).date())[:5]
     news = fh.get_company_news(ticker, since=(datetime.utcnow() - timedelta(days=30)).date())[:8]
+    return _format_static(info, ticker, filings, news)
+
+
+def _format_static(
+    info: dict[str, Any], ticker: str, filings: list[dict[str, Any]], news: list[dict[str, Any]]
+) -> str:
+    """Pure formatting, shared with the eval harness so both send the same shape."""
     return json.dumps(
         {
             "identity": {
@@ -127,7 +141,12 @@ def _dynamic_block(
             "position_state": {
                 "shares": str(position.get("shares")) if position and position.get("shares") is not None else None,
                 "cost_basis": str(position.get("cost_basis")) if position and position.get("cost_basis") is not None else None,
+                "current_weight_pct": str(position.get("current_weight_pct")) if position and position.get("current_weight_pct") is not None else None,
                 "target_weight_pct": str(position.get("target_weight_pct")) if position and position.get("target_weight_pct") is not None else None,
+                "weight_definitions": (
+                    "current_weight_pct is the size of the position now, as a share of invested holdings "
+                    "(cash excluded). target_weight_pct is the size the system suggests. Never state one as the other."
+                ),
             } if position else None,
             "user_profile": {
                 "themes": profile.get("themes"),
@@ -165,7 +184,7 @@ def _instruction_block(purpose: str, trigger_reason: str | None, has_prior: bool
     base += (
         "Output JSON conforming exactly to the schema in the system prompt. "
         "Recommendation bucket is set by the factor engine — do not produce a different bucket; "
-        "if you disagree, populate `llm_disagreement` with a specific justification."
+        "set `llm_disagreement` only if you believe a different bucket is right, and name that bucket."
     )
     return base
 

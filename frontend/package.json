@@ -2,12 +2,19 @@
   "name": "portfolio-intel-frontend",
   "private": true,
   "version": "0.1.0",
+  "imports": {
+    "#session-token": {
+      "react-server": "./lib/session-token.server.ts",
+      "default": "./lib/session-token.client.ts"
+    }
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^1.0.0",

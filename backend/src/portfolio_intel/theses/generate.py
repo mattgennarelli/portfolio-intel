@@ -14,6 +14,7 @@ from ..db.repositories import factor_scores as score_repo
 from ..db.repositories import theses as thesis_repo
 from ..llm.client import LLMClient
 from ..llm.routing import model_for
+from ..portfolio.snapshot import held_ratings
 from .context import build as build_context
 from .schema import Thesis
 
@@ -24,6 +25,18 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 def _load_prompt(name: str) -> str:
     return (PROMPTS_DIR / name).read_text()
+
+
+_TEMPLATES = {
+    "tier1_nightly_thesis": "tier1_deep.md",
+    "tier1_event_triggered_thesis": "event_triggered.md",
+    "tier2_promotion_thesis": "tier2_standard.md",
+    "weekly_digest": "weekly_digest.md",
+}
+
+
+def load_template(purpose: str) -> str:
+    return _load_prompt(_TEMPLATES.get(purpose, "tier1_deep.md"))
 
 
 def generate_thesis(
@@ -43,21 +56,18 @@ def generate_thesis(
         raise RuntimeError(f"No factor score for {ticker} — run scoring before thesis generation")
 
     system_prompt = _load_prompt("system_prompt.md")
-    purpose_to_template = {
-        "tier1_nightly_thesis": "tier1_deep.md",
-        "tier1_event_triggered_thesis": "event_triggered.md",
-        "tier2_promotion_thesis": "tier2_standard.md",
-        "weekly_digest": "weekly_digest.md",
-    }
-    extra_template = purpose_to_template.get(purpose, "tier1_deep.md")
-    extra_instruction = _load_prompt(extra_template)
+    extra_instruction = load_template(purpose)
 
     ctx = build_context(
         user_id=user_id, account_id=account_id, ticker=ticker, purpose=purpose, trigger_reason=trigger_reason
     )
     instruction = ctx["instruction"] + "\n\n" + extra_instruction
 
-    text, parsed = _call_with_retry(
+    # The stored rating ignores ownership; the model is given the holder's.
+    rating = held_ratings(user_id).get(ticker) or score.get("recommendation")
+    ctx["dynamic"] = with_rating(ctx["dynamic"], rating)
+
+    _, parsed = _call_with_retry(
         llm,
         purpose=purpose,
         system_prompt=system_prompt,
@@ -76,7 +86,7 @@ def generate_thesis(
         "factor_model_version": score.get("model_version"),
         "trigger_event_id": trigger_event_id,
         "trigger_reason": trigger_reason,
-        "recommendation": score.get("recommendation"),
+        "recommendation": rating,
         "confidence": confidence,
         "factor_scores": {
             k: float(score[k]) if score.get(k) is not None else None
@@ -104,6 +114,13 @@ def generate_thesis(
 
     persisted["id"] = thesis_repo.insert_thesis(persisted)
     return persisted
+
+
+def with_rating(dynamic: str, rating: str | None) -> str:
+    """Replace the rating in the dynamic context block, keeping its format."""
+    data = json.loads(dynamic)
+    data["factor_scores"]["recommendation_from_factor_engine"] = rating
+    return json.dumps(data, indent=2, default=str)
 
 
 def _call_with_retry(
