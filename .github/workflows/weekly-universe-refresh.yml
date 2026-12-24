@@ -1,8 +1,8 @@
 name: Weekly universe refresh
 
 on:
-  schedule:
-    - cron: "0 6 * * 0"  # Sunday 2am ET
+  # schedule: (off; uncomment to enable)
+  #   - cron: "0 6 * * 0"  # Sunday 2am ET
   workflow_dispatch:
 
 jobs:
