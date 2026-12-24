@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ...actions.service import build_advisor_view
+from ...factors.recommend import NO_BUY_RATINGS
 from ...portfolio.snapshot import held_ratings
 from ...theses.lazy import get_or_describe, get_or_generate
 from ..deps import CurrentUserId
@@ -51,8 +52,9 @@ def top_picks(
     }
     sort_expr = mode_to_sort.get(mode, mode_to_sort["composite"])
 
-    where: list[str] = ["t.in_universe = TRUE"]
-    params: list[Any] = []
+    # "Top picks" is a buy list, so poorly rated tickers are left out.
+    where: list[str] = ["t.in_universe = TRUE", "COALESCE(fs.recommendation, '') <> ALL(%s)"]
+    params: list[Any] = [sorted(NO_BUY_RATINGS)]
 
     if sector and sector.lower() != "all":
         where.append("t.sector = %s")

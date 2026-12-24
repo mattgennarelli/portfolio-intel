@@ -10,6 +10,9 @@ from ..constants import CONFIDENCE_LOW_HIGH
 DRIFT_OVERWEIGHT_PP = 5.0
 DRIFT_UNDERWEIGHT_PP = -1.0
 
+# Ratings that must never be put forward as something to buy.
+NO_BUY_RATINGS: frozenset[str] = frozenset({"AVOID", "SELL", "STRONG_SELL"})
+
 
 def bucket_for_zscore(z: float | None, *, held: bool, drift_pp: float | None = None) -> str:
     """Assign a recommendation bucket from a composite z-score and position state.
