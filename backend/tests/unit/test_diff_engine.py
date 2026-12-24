@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from portfolio_intel.composition.framework import CompositionSpec, Slot
 from portfolio_intel.diff.engine import classify_holding, diff_portfolio
 from portfolio_intel.slotting.rank import SlotPick
@@ -110,7 +108,7 @@ def test_classify_canonical_spdr_etf_matches_hint_even_with_null_sector():
     """Regression: XLK should map to the Info Tech sector_growth slot even when
     its `sector` column is null in the tickers table."""
     spec = _spec_full()
-    kind, reason = classify_holding(
+    kind, _reason = classify_holding(
         _holding("XLK", 10, is_etf=True, sector=None),
         slots=spec.slots,
     )
@@ -121,7 +119,7 @@ def test_classify_defensive_etf_in_defensive_sector_still_lands_defensive():
     """An actual defensive ETF (e.g. holding sector=Utilities, is_etf=True, not in
     DEFENSIVE_ETFS canonical list) should still land defensively via rule 4."""
     spec = _spec_full()
-    kind, reason = classify_holding(
+    kind, _reason = classify_holding(
         _holding("CUSTOM_UTIL_ETF", 5, is_etf=True, sector="Utilities"),
         slots=spec.slots,
     )
