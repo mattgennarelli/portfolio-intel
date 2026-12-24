@@ -1,13 +1,13 @@
 name: Universe scan (4-hourly during market hours)
 
 on:
-  schedule:
-    # 09:00, 13:00, 17:00, 21:00 ET converted to UTC (UTC-4 EDT / UTC-5 EST).
-    # Workflow tolerates running outside market hours — anomaly scan is harmless.
-    - cron: "0 13 * * 1-5"
-    - cron: "0 17 * * 1-5"
-    - cron: "0 21 * * 1-5"
-    - cron: "0 1 * * 2-6"
+  # schedule: (off; uncomment to enable)
+  #   # 09:00, 13:00, 17:00, 21:00 ET converted to UTC (UTC-4 EDT / UTC-5 EST).
+  #   # Workflow tolerates running outside market hours — anomaly scan is harmless.
+  #   - cron: "0 13 * * 1-5"
+  #   - cron: "0 17 * * 1-5"
+  #   - cron: "0 21 * * 1-5"
+  #   - cron: "0 1 * * 2-6"
   workflow_dispatch:
 
 jobs:

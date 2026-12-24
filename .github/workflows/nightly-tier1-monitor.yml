@@ -9,8 +9,8 @@ name: Nightly Tier 1 monitor
 # the GH Actions UI alone.
 
 on:
-  schedule:
-    - cron: "0 5 * * *"   # 1am ET (UTC-5) / midnight ET (UTC-4) — 5am UTC
+  # schedule: (off; uncomment to enable)
+  #   - cron: "0 5 * * *"   # 1am ET (UTC-5) / midnight ET (UTC-4) — 5am UTC
   workflow_dispatch:
 
 jobs:
