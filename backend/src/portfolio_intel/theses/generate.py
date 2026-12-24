@@ -14,6 +14,7 @@ from ..db.repositories import factor_scores as score_repo
 from ..db.repositories import theses as thesis_repo
 from ..llm.client import LLMClient
 from ..llm.routing import model_for
+from ..portfolio.snapshot import held_ratings
 from .context import build as build_context
 from .schema import Thesis
 
@@ -62,6 +63,10 @@ def generate_thesis(
     )
     instruction = ctx["instruction"] + "\n\n" + extra_instruction
 
+    # The stored rating ignores ownership; the model is given the holder's.
+    rating = held_ratings(user_id).get(ticker) or score.get("recommendation")
+    ctx["dynamic"] = with_rating(ctx["dynamic"], rating)
+
     _, parsed = _call_with_retry(
         llm,
         purpose=purpose,
@@ -81,7 +86,7 @@ def generate_thesis(
         "factor_model_version": score.get("model_version"),
         "trigger_event_id": trigger_event_id,
         "trigger_reason": trigger_reason,
-        "recommendation": score.get("recommendation"),
+        "recommendation": rating,
         "confidence": confidence,
         "factor_scores": {
             k: float(score[k]) if score.get(k) is not None else None
@@ -109,6 +114,13 @@ def generate_thesis(
 
     persisted["id"] = thesis_repo.insert_thesis(persisted)
     return persisted
+
+
+def with_rating(dynamic: str, rating: str | None) -> str:
+    """Replace the rating in the dynamic context block, keeping its format."""
+    data = json.loads(dynamic)
+    data["factor_scores"]["recommendation_from_factor_engine"] = rating
+    return json.dumps(data, indent=2, default=str)
 
 
 def _call_with_retry(

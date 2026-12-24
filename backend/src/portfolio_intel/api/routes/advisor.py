@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ...actions.service import build_advisor_view
+from ...portfolio.snapshot import held_ratings
 from ...theses.lazy import get_or_describe, get_or_generate
 from ..deps import CurrentUserId
 
@@ -127,6 +128,7 @@ def top_picks(
         except (TypeError, ValueError):
             return None
 
+    held = {} if exclude_held else held_ratings(user_id)
     picks = []
     for r in rows:
         picks.append({
@@ -138,7 +140,7 @@ def top_picks(
             "market_cap_bucket": r.get("market_cap_bucket"),
             "market_cap_value": _f(r.get("market_cap_value")),
             "composite_zscore": _f(r.get("composite_zscore")),
-            "recommendation": r.get("recommendation"),
+            "recommendation": held.get(r["ticker"]) or r.get("recommendation"),
             "confidence": _f(r.get("confidence")),
             "factor_scores": {
                 "value": _f(r.get("value_score")),
@@ -196,9 +198,9 @@ def advisor_view(user_id: CurrentUserId, account_id: UUID | None = None) -> dict
     """
     try:
         view = build_advisor_view(user_id=user_id, account_id=account_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.exception("advisor_view build failed")
-        raise HTTPException(status_code=500, detail=f"advisor build failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"advisor build failed: {exc}") from exc
     return view.to_dict()
 
 
@@ -212,9 +214,9 @@ def advisor_thesis(user_id: CurrentUserId, ticker: str) -> dict[str, Any]:
     trailing returns, full factor breakdown, recent events, recent news. One
     round-trip — never calls the LLM (use POST /generate for that).
     """
+
     from ...db.client import get_db
     from ...db.repositories import tickers as ticker_repo
-    from datetime import date, timedelta
 
     tk = ticker.upper()
     view = get_or_describe(ticker=tk, user_id=user_id)
@@ -285,6 +287,7 @@ def advisor_thesis(user_id: CurrentUserId, ticker: str) -> dict[str, Any]:
             return None
         return (float(latest_close) - float(prior)) / float(prior) * 100
 
+    held = held_ratings(user_id).get(tk)
     bundle = view.to_dict()
     bundle.update({
         "info": {
@@ -354,6 +357,9 @@ def advisor_thesis(user_id: CurrentUserId, ticker: str) -> dict[str, Any]:
             for n in news
         ],
     })
+    if held:
+        bundle["stance"] = held
+        bundle["score"]["recommendation"] = held
     return bundle
 
 
@@ -394,7 +400,7 @@ def update_action_state(
 
     snoozed_until = None
     if body.state == "snoozed":
-        snoozed_until = datetime.now(tz=timezone.utc) + timedelta(days=body.snooze_days or 7)
+        snoozed_until = datetime.now(tz=UTC) + timedelta(days=body.snooze_days or 7)
 
     row = repo.mark_state(
         user_id=user_id,
