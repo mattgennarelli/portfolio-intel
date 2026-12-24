@@ -90,9 +90,9 @@ The full app also needs a Supabase project: see [docs/deployment.md](docs/deploy
 - **Not investment advice.** The weights have never been validated.
 - **The model does not read filings.** It gets factor scores, news headlines and filing metadata (form type, date, link).
 - **One eval case fails.** `binary_catalyst_disagreement` returns a thesis-break condition with no number or date, against the prompt's rule. It is recorded in [known_failures.yaml](backend/tests/evals/known_failures.yaml).
-- **Theses can state things that were not in their input,** such as historical valuation ranges from the model's training data. One demo thesis also gets a subtraction slightly wrong (345 basis points where the inputs give 349). The evals check citation links and portfolio weights, not every figure.
-- **The rating badge and the suggested action can disagree.** The badge comes from a ticker's score and drift; the action comes from the target mix. In the demo COST, JNJ, NVDA and XOM show HOLD with a TRIM action, CROX, HAE and XLU show HOLD with a BUY, and XLV shows AVOID with a BUY.
-- **Funds have no thesis** in the demo: there were no company filings to cite.
+- **Theses can state things that were not in their input,** such as historical valuation ranges from the model's training data. The evals check citation links and portfolio weights, not every figure.
+- **Stock rating and portfolio action answer different questions.** The rating comes from a ticker's score and, for holdings, drift; the action comes from the target mix. In the demo COST, JNJ, NVDA and XOM are rated HOLD with a TRIM action, and CROX, HAE, VYM and XLU are rated HOLD with a BUY. Tickers rated AVOID, SELL or STRONG_SELL are never suggested as buys, so a target slot can be left without a pick.
+- **Some holdings have no thesis** in the demo. Funds had no company filings to cite, and the COST thesis was removed because it got a subtraction wrong.
 - **The sentiment factor is empty** in the demo data.
 - **Sector scoring barely applies in the demo.** Only Information Technology has 20 or more stocks among the 97 tickers, so the other stocks are scored against one pooled group.
 - **A thesis keeps the rating it was written with,** even if the live rating later changes. If a ticker is held in two accounts, the ticker page uses the first account.

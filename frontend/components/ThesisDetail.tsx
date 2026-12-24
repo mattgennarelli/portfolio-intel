@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ConvictionEditor } from "./ConvictionEditor";
 import { FactorScoreBreakdown } from "./FactorScoreBreakdown";
 import { RecommendationBadge } from "./RecommendationBadge";
+import { Help, STOCK_RATING_HELP, ThesisDisclaimer } from "./Explainers";
 import { DEMO_MODE } from "@/lib/demo-mode";
 
 export function ThesisDetail({ thesis }: { thesis: any }) {
@@ -27,10 +28,12 @@ export function ThesisDetail({ thesis }: { thesis: any }) {
       <header className="flex items-start justify-between gap-4 rounded border border-white/10 bg-bg-card p-4">
         <div>
           <div className="flex items-center gap-3">
+            <span className="text-xs text-text-muted">Stock rating when written</span>
             <RecommendationBadge value={thesis.recommendation} />
             <span className="text-xs text-text-muted">confidence: {Math.round((thesis.confidence || 0) * 100)}%</span>
             <span className="text-xs text-text-muted">model: {thesis.factor_model_version}</span>
           </div>
+          <Help text={STOCK_RATING_HELP} />
           <h2 className="mt-3 text-lg font-semibold">{thesis.headline}</h2>
           <p className="mt-2 text-xs text-text-muted">
             Generated {new Date(thesis.generated_at).toLocaleString()} · {thesis.trigger_reason || "scheduled"}
@@ -87,6 +90,8 @@ export function ThesisDetail({ thesis }: { thesis: any }) {
           <p className="mt-2 text-sm">{thesis.llm_disagreement}</p>
         </section>
       ) : null}
+
+      <ThesisDisclaimer />
 
       <section className="rounded border border-white/10 bg-bg-card p-4">
         <h3 className="text-xs uppercase text-text-muted">Sources given to the model</h3>

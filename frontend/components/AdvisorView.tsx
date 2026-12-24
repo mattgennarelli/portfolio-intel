@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { TopPicks } from "./TopPicks";
 import { DEMO_MODE } from "@/lib/demo-mode";
+import { Help, PORTFOLIO_ACTION_HELP, STOCK_RATING_HELP, ThesisDisclaimer } from "./Explainers";
 
 type Action = {
   kind: string;
@@ -36,6 +37,7 @@ type FilledSlot = {
     score_rank: number;
     composite_zscore: number | null;
     reasoning: string;
+    recommendation: string | null;
   }[];
 };
 
@@ -152,6 +154,11 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
   const [thesisCache, setThesisCache] = useState<Record<string, any>>({});
   const [generating, setGenerating] = useState<string | null>(null);
 
+  // Holdings carry the rating for their holder; anything else has the stored one.
+  const ratingOf = (ticker: string): string | null | undefined =>
+    view.positions.find((p) => p.ticker === ticker)?.recommendation ??
+    view.model.filled_slots.flatMap((fs) => fs.picks).find((p) => p.ticker === ticker)?.recommendation;
+
   async function openTickerThesis(ticker: string) {
     setOpenTicker(ticker);
     if (thesisCache[ticker]) return;
@@ -207,8 +214,10 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
       {/* Action chips */}
       <section className="rounded border border-white/10 bg-bg-card p-4">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
-          Pending actions ({view.actions.length})
+          Portfolio actions ({view.actions.length})
         </h2>
+        <Help text={PORTFOLIO_ACTION_HELP} />
+        <Help text={STOCK_RATING_HELP} />
         {view.actions.length === 0 ? (
           <p className="mt-3 text-sm text-text-muted">No actions today. Silence is a valid PM call.</p>
         ) : (
@@ -223,9 +232,11 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
               const pickPrice = a.ticker ? view.pick_prices?.[a.ticker] ?? null : null;
               const posPrice = heldPrice ?? pickPrice;
               const shareDelta = posPrice ? Math.round(dollarDelta / posPrice) : null;
+              const rating = a.ticker ? ratingOf(a.ticker) : null;
               return (
                 <li key={i} className="rounded border border-white/5 bg-bg-subtle p-3">
                   <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-xs text-text-muted">Portfolio action</span>
                     <span className={`rounded px-2 py-0.5 font-mono text-xs ${KIND_COLORS[a.kind] || "bg-white/5 text-text-muted"}`}>
                       {a.kind}
                     </span>
@@ -249,6 +260,7 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
                     )}
                     <span className="text-xs uppercase tracking-wide text-text-muted">{a.trigger.replace(/_/g, " ")}</span>
                   </div>
+                  {rating && <p className="mt-1 text-xs text-text-muted">Stock rating: <span className="font-mono">{rating}</span></p>}
                   <p className="mt-2 text-sm text-text">{a.narrative}</p>
                   {a.magnitude_pct !== 0 && (
                     <p className="mt-1 text-xs text-text-muted">
@@ -307,6 +319,7 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-text-muted">
           Holdings ({view.positions.length})
         </h2>
+        <Help text={STOCK_RATING_HELP} />
         {view.positions.length === 0 ? (
           <p className="mt-3 text-sm text-text-muted">No positions.</p>
         ) : (
@@ -322,7 +335,7 @@ export function AdvisorView({ initial }: { initial: AdvisorPayload }) {
                   <th className="px-3 py-2 text-right">Return</th>
                   <th className="px-3 py-2 text-right">Weight</th>
                   <th className="px-3 py-2 text-right">Composite Z</th>
-                  <th className="px-3 py-2">Stance</th>
+                  <th className="px-3 py-2">Stock rating</th>
                 </tr>
               </thead>
               <tbody>
@@ -608,8 +621,8 @@ function ThesisCard({
       {/* Stance + price */}
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded border border-white/5 bg-bg-subtle p-3">
-          <p className="text-xs uppercase text-text-muted">Stance</p>
-          <p className="mt-1 font-mono text-base font-semibold">{view.stance}</p>
+          <p className="text-xs uppercase text-text-muted">Stock rating</p>
+          <p className="mt-1 font-mono text-base font-semibold">{score.recommendation ?? view.stance}</p>
           {score.composite_zscore != null && (
             <p className="mt-1 text-xs text-text-muted">
               composite z {score.composite_zscore >= 0 ? "+" : ""}{score.composite_zscore.toFixed(2)}σ
@@ -635,6 +648,8 @@ function ThesisCard({
           </div>
         </div>
       </div>
+
+      <Help text={STOCK_RATING_HELP} />
 
       {/* Sparkline 90d */}
       {price.history && price.history.length > 1 && (
@@ -756,6 +771,7 @@ function ThesisCard({
                 </ul>
               </div>
             )}
+            <ThesisDisclaimer />
           </div>
         ) : DEMO_MODE ? (
           <p className="mt-2 text-xs text-text-muted">

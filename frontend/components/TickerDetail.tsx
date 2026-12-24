@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { RecommendationBadge } from "./RecommendationBadge";
+import { Help, STOCK_RATING_HELP, ThesisDisclaimer } from "./Explainers";
 
 type FactorScore = {
   computed_at: string;
@@ -455,11 +456,15 @@ export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesi
           <div className="mb-3 flex items-center justify-between">
             <div className="text-xs font-semibold uppercase text-text-muted">Factor scores</div>
             {latest_score?.recommendation && (
-              <RecommendationBadge value={latest_score.recommendation} shareDelta={null} />
+              <span className="flex items-center gap-2 text-xs text-text-muted">
+                Stock rating
+                <RecommendationBadge value={latest_score.recommendation} shareDelta={null} />
+              </span>
             )}
           </div>
           {latest_score ? (
             <>
+              <Help text={STOCK_RATING_HELP} />
               <div className="mb-3 flex items-baseline gap-2">
                 <div className="text-[10px] uppercase text-text-muted">Composite z</div>
                 <div className={`font-mono text-2xl ${pctColor(Number(latest_score.composite_zscore))}`}>
@@ -566,9 +571,7 @@ export function TickerDetail({ detail, thesis }: { detail: Detail; thesis: Thesi
           <div className="space-y-2 text-sm leading-relaxed">
             <p className="font-medium">{thesis.headline}</p>
             <p className="whitespace-pre-wrap">{thesis.narrative}</p>
-            <p className="text-xs text-text-muted">
-              Written from factor scores, headlines and filing links. The model did not read the filings.
-            </p>
+            <ThesisDisclaimer />
           </div>
         ) : (
           <p className="text-sm text-text-muted">No current thesis.</p>
