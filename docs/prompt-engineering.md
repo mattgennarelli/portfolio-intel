@@ -1,5 +1,7 @@
 # Prompt engineering
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How prompts are structured, versioned, and evaluated. For specific thesis-generation prompts, see [thesis-generation.md](./thesis-generation.md). For caching strategy, see [cost-optimization.md](./cost-optimization.md).
 
 ## Principles
@@ -33,7 +35,7 @@ Anthropic prompt caching has a 5-minute TTL. The cache hit rate matters most for
 [NOT CACHED] task-specific instructions (~0.5K tokens)
 ```
 
-For nightly Tier 1 batch runs, cache hit on system prompt is ~100% (one cache write per process, all subsequent calls hit). Cache hit on per-ticker context is ~100% within a week (refreshed when filings or fundamentals change).
+For nightly Tier 1 runs, cache hit on system prompt is ~100% (one cache write per process, all subsequent calls hit). Cache hit on per-ticker context is ~100% within a week (refreshed when filings or fundamentals change).
 
 ## Retry strategy
 
@@ -44,16 +46,9 @@ Three failure modes:
 
 Retries do not double-charge — the second call is shorter and cached.
 
-## Eval-gated changes
+## Evals
 
-Changing a prompt under `theses/prompts/` triggers the CI eval workflow. The workflow runs the gold set against the new prompt and reports per-case pass/fail diff vs the prior prompt version. Regressions on any case block the merge.
-
-The gold set is 40+ cases covering:
-- Citation correctness (random factual claim → verify against cited source)
-- Hallucination detection (claim made → not in any cited source → fail)
-- Recommendation appropriateness (LLM did not override factor bucket)
-- Disagreement flagging (genuine disagreement → flagged; no disagreement → null)
-- Length and structure (headline 15-25 words, narrative 200-400 words, etc.)
+Recorded responses are tied to a hash of the prompts and schema, so a prompt change fails CI until they are recorded again with `python -m tests.evals.generate` (paid). The gold set has 6 cases. Known failures are listed in `tests/evals/known_failures.yaml`.
 
 ## Model routing
 
@@ -62,25 +57,12 @@ The gold set is 40+ cases covering:
 | News classification (relevant/not, material/not) | Haiku 4.5 | High-volume, simple classification, low cost |
 | Event materiality scoring | Haiku 4.5 | Same |
 | Narrative take clustering (P2 social) | Haiku 4.5 | Volume |
-| Tier 1 nightly thesis (no event) | Sonnet 4.6 via Batch | Quality with 50% Batch discount |
+| Tier 1 nightly thesis (no event) | Sonnet 4.6 | Routine refresh |
 | Tier 2 watchlist thesis (sync) | Sonnet 4.6 | Quality, latency matters for user-facing |
 | Tier 1 event-triggered deep thesis | Opus 4.7 | Highest quality on rare, important events |
 | Weekly digest | Opus 4.7 | Single high-stakes call, breadth of context |
 | Dashboard chat (interactive) | Sonnet 4.6 | Quality + reasonable latency |
 
-## Anthropic Contextual Retrieval (Phase 2)
+## Retrieval over filings (planned)
 
-For RAG over filings, each chunk gets a Haiku-generated context blurb prepended before embedding. Format:
-
-```
-[Document context: {doc_metadata}]
-[Section context: {section_summary}]
-
-{chunk_text}
-```
-
-Anthropic's published benchmarks show 35-49% retrieval failure reduction. Implementation in `backend/src/portfolio_intel/data/edgar_client.py` (Phase 2 expansion).
-
-## Prompt change log
-
-Every prompt change creates an entry in `eval_runs` with the prior version, new version, gold-set diff, and decision (deploy / rollback / iterate). This is the prompt-engineering equivalent of git commits — an audit trail of why each prompt looks the way it does.
+Nothing is built. The model receives filing metadata only.

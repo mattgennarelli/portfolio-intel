@@ -1,22 +1,19 @@
-# ADR 001 — Claude Agent SDK + direct MCP over LangGraph
+# ADR 001 — Call the Anthropic API directly, no agent framework
 
-**Status:** Accepted
+**Status:** Accepted, revised 2026-12-24
 **Date:** 2026-05-11
 
 ## Context
-We need orchestration for: nightly thesis generation across N tickers, event-triggered deep theses, anomaly scanning, alert dedup, conversational chat with tool use. Two reasonable choices: LangGraph (graph-based agent orchestration with broad provider support) or Claude Agent SDK with direct MCP servers (Anthropic's native pattern).
+Thesis generation and chat need model calls. The options were an orchestration framework such as LangGraph, the Claude Agent SDK, or the plain API client.
 
 ## Decision
-Use Claude Agent SDK with direct Anthropic API calls and custom MCP servers where MCP adds value (read-side: position state, ticker data). For one-way alert delivery (Telegram), call the bot library directly — no MCP wrapper.
+Use the Anthropic Python SDK directly for theses, and the Vercel AI SDK for the chat route. An earlier version of this record chose the Claude Agent SDK and custom MCP servers. Neither was built.
 
 ## Rationale
-- **Prompt control:** Direct API access means full control over prompt caching, Batch API submission, and model routing per call. LangGraph adds an abstraction layer that obscures cache hit rates and complicates Batch usage.
-- **Single provider:** This system commits to Anthropic models. Provider-agnostic frameworks pay an abstraction tax we don't benefit from.
-- **Forward Deployed Engineer signal:** Anthropic's FDE org publishes patterns built on the Agent SDK. Building on the same primitives demonstrates fluency in the patterns recruiters want.
-- **Resume framing:** "Built on Claude Agent SDK + custom MCP servers" reads sharper than "LangGraph wrapping Anthropic" for the roles being targeted.
+- Direct calls keep control of prompt caching and model routing per call.
+- The system uses one provider, so a provider-neutral layer adds little.
+- Each thesis is one call with a validated JSON reply. There is no multi-step agent to orchestrate.
 
 ## Consequences
-- We write more glue code than LangGraph would generate
-- Conversation state management is our responsibility (handled in `theses/context.py` and the dashboard chat route)
-- Switching providers in the future requires a meaningful rewrite — accepted given the strategic intent
-- Better observability and cost control as side effects
+- Retries, validation and cost tracking are our own code (`backend/src/portfolio_intel/llm/`, `theses/generate.py`).
+- Changing providers would mean rewriting that layer.

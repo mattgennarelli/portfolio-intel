@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Design notes.** Parts describe planned work that is not built. The [README](./README.md) says what is.
+
 Calendar weeks from the original spec are intentionally dropped — this is built async with no deadline. Order is the only thing that matters.
 
 ## Phase 1 — v0: Foundation + monitoring + recommendations + dashboard

@@ -1,5 +1,7 @@
 # Factor methodology
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How the factor engine works in detail. For decision rationale, see [ADR 002](../ADRs/002-factor-engine-hand-tuned-v0-ml-v1.md).
 
 ## Factor groups

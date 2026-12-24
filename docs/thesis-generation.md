@@ -1,10 +1,12 @@
 # Thesis generation
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How LLM theses are produced, structured, and validated.
 
 ## Output schema
 
-Every thesis is a JSON object validated against the Pydantic `Thesis` model in [backend/src/portfolio_intel/theses/schema.py](../backend/src/portfolio_intel/theses/schema.py). The schema is enforced at the API boundary — invalid output triggers a retry with a schema-correction prompt, and after two failures, the thesis is marked `status='rejected'` and a job error logged.
+Every thesis is a JSON object validated against the Pydantic `Thesis` model in [backend/src/portfolio_intel/theses/schema.py](../backend/src/portfolio_intel/theses/schema.py). Invalid output is retried with the validation error, up to three attempts in all, and then raises.
 
 ```json
 {
@@ -34,7 +36,7 @@ For each ticker, the context build (`theses/context.py`) assembles:
 | Identity | `tickers` | Name, sector, industry, market cap |
 | Factor scores | `factor_scores` (latest) | All 6 group z-scores + composite + bucket + confidence |
 | SHAP attributions (Phase 2 ML) | computed | Top-N feature contributions to bucket |
-| Recent SEC filings | `edgartools` | 10-K excerpts, last 10-Q, 8-Ks with material item types in last 90 days |
+| Recent SEC filings | `edgartools` | Form type, date and link. No filing text |
 | Recent news | `news_articles` | Last 30 days, deduped, ranked by source quality |
 | Earnings transcripts (Phase 2) | FMP | Last 2 quarters, key Q&A excerpts |
 | Analyst rating changes | Finnhub | Last 90 days |
@@ -51,7 +53,7 @@ Different prompts for different situations:
 
 | Situation | Prompt | Model |
 |---|---|---|
-| Tier 1 nightly refresh (no event) | `tier1_deep.md` | Sonnet 4.6 (Batch) |
+| Tier 1 nightly refresh (no event) | `tier1_deep.md` | Sonnet 4.6 |
 | Tier 1 event-triggered regeneration | `event_triggered.md` | Opus 4.7 |
 | Tier 2 thesis on promotion | `tier2_standard.md` | Sonnet 4.6 (sync) |
 | Weekly digest | `weekly_digest.md` | Opus 4.7 |
@@ -81,20 +83,10 @@ The dashboard surfaces disagreements prominently. Telegram alerts include disagr
 
 ## Citations and grounding
 
-Every factual claim in the thesis must be cited. The LLM is instructed to:
-- Cite by index into the citations array
-- Quote excerpts of <15 words when quoting
-- Provide source URL and published_at ISO date
+The model cites sources from the list it is given: news headlines and filing metadata. It does not read filing text. The evals check that cited URLs were in that list. They do not check every claim or figure.
 
-The eval harness includes citation correctness checks: random factual claims from generated theses are verified against cited sources.
+## Validation
 
-## Validation pipeline
-
-After LLM response:
-1. JSON parse — fail → retry with schema correction
-2. Pydantic schema validation — fail → retry with field-specific correction
-3. Citation URL reachability check (HEAD request) — soft fail (log, don't reject)
-4. Recommendation override detection — if the LLM tried to write a different bucket than the factor engine produced, log warning, use factor engine's bucket
-5. Length checks (headline length, narrative length) — soft fail with truncation
-
-Successful theses persist with `status='current'`. Prior current theses for the same `(user_id, account_id, ticker)` are flipped to `status='superseded'` with `superseded_by = new_thesis_id`.
+1. Extract the JSON and validate it against the Pydantic schema; retry on failure.
+2. The recommendation stored with the thesis comes from the factor engine, not the model.
+3. The previous thesis for the same ticker and account is marked superseded.

@@ -19,7 +19,7 @@ Shadow runs persist permanently in `shadow_mode_runs` and become the baseline fo
 
 ## Rationale
 - v0 weights are priors, not truth. Empirical validation is required before the system can claim to make recommendations
-- Documented tuning in `FAILURES.md` becomes a recruitable artifact (shows reasoning under failure)
+- Failed runs and tuning are recorded in `FAILURES.md`
 - Storing shadow data permanently means Phase 2 ML model gets compared apples-to-apples vs v0
 - Pass criteria is conservative — directional alpha at two horizons, not p-value or Sharpe ratio
 - The user vetoed shipping unvalidated recommendations explicitly

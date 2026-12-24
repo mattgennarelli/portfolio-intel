@@ -1,5 +1,7 @@
 # Recommendation bucketing
 
+> **Design notes.** Parts describe planned work that is not built. The [README](../README.md) says what is.
+
 How `composite_zscore` becomes a recommendation bucket. See [factor-methodology.md](./factor-methodology.md) for how the composite is computed and [ADR 011](../ADRs/011-computed-target-weights.md) for how target weights are derived.
 
 ## Buckets
