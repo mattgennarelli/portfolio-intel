@@ -62,7 +62,7 @@ Six groups, each composed of multiple sub-factors. Sub-factor scores are combine
 For each sub-factor, on the cross-section of the universe at a given date:
 
 1. **Winsorize** at 1st and 99th percentiles within sector (caps extreme outliers without removing them)
-2. **Z-score** within sector (mean 0, std 1 per sector — accounts for the fact that sector medians differ structurally; a P/E of 30 is expensive for a bank but normal for a software company)
+2. **Z-score** within sector (mean 0, std 1 per sector — accounts for the fact that sector medians differ structurally; a P/E of 30 is expensive for a bank but normal for a software company). Sectors with fewer than 20 stocks are pooled into one group (`MIN_SECTOR_SIZE`)
 3. **Sign-flip** factors where lower is better (P/E, P/S, etc.) so that higher z-score always means "more attractive"
 
 Group score = mean of sub-factor z-scores within the group (handles missing data by averaging available signals).

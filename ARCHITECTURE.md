@@ -66,7 +66,7 @@ The system separates **decision** from **synthesis**. See [ADR 010](./ADRs/010-l
 
 ### Layer 1: factor computation
 
-For each ticker, compute six factor groups (all sector-adjusted percentiles, winsorized 1/99, z-scored within sector):
+For each ticker, compute six factor groups (winsorized 1/99 and z-scored within sector; sectors with fewer than 20 stocks are pooled):
 
 | Group | Inputs |
 |---|---|
