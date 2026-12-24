@@ -73,15 +73,15 @@ class LLMClient:
         usage = resp.usage
         input_tokens = getattr(usage, "input_tokens", 0)
         output_tokens = getattr(usage, "output_tokens", 0)
-        cached_input_tokens = getattr(usage, "cache_read_input_tokens", 0) or getattr(
-            usage, "cache_creation_input_tokens", 0
-        )
+        cached_input_tokens = getattr(usage, "cache_read_input_tokens", 0) or 0
+        cache_write_tokens = getattr(usage, "cache_creation_input_tokens", 0) or 0
 
         cost = cost_tracker.estimate_cost(
             model=chosen_model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cached_input_tokens=cached_input_tokens,
+            cache_write_tokens=cache_write_tokens,
         )
         cost_tracker.log_cost(
             purpose=purpose,
@@ -93,7 +93,7 @@ class LLMClient:
             batch_api=False,
             latency_ms=latency_ms,
             ticker=ticker,
-            metadata=metadata,
+            metadata={**(metadata or {}), "cache_write_tokens": cache_write_tokens},
         )
 
         text = ""
@@ -108,6 +108,7 @@ class LLMClient:
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cached_input_tokens": cached_input_tokens,
+                "cache_write_tokens": cache_write_tokens,
             },
             "cost_usd": cost,
             "latency_ms": latency_ms,
