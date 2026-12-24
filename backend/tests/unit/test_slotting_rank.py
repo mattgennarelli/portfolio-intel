@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
-
-from portfolio_intel.composition.framework import Slot, CompositionSpec
-from portfolio_intel.regime.signals import default_regime_snapshot
+from portfolio_intel.composition.framework import CompositionSpec, Slot
 from portfolio_intel.slotting.rank import (
-    BROAD_CORE_TICKERS,
     DEFENSIVE_ETFS,
     rank_for_broad_core,
     rank_for_defensive,
@@ -110,12 +106,23 @@ def test_individual_core_filters_to_large_mega():
 
 def test_individual_upside_weights_growth_momentum_over_z():
     pool = [
-        _row("CRWD", bucket="large", z=0.5, growth=2.0, momentum=2.0),
-        _row("MSFT", bucket="mega", z=2.0, growth=0.3, momentum=0.3),
+        _row("CRWD", bucket="mid", z=0.5, growth=2.0, momentum=2.0),
+        _row("AXON", bucket="mid", z=2.0, growth=0.3, momentum=0.3),
     ]
     picks = rank_for_individual_upside(pool, picks_wanted=2)
-    # CRWD scores 2.0 + 2.0 + 0.25 = 4.25; MSFT scores 0.3 + 0.3 + 1.0 = 1.6
+    # CRWD scores 2.0 + 2.0 + 0.25 = 4.25; AXON scores 0.3 + 0.3 + 1.0 = 1.6
     assert picks[0].ticker == "CRWD"
+
+
+def test_individual_upside_excludes_large_and_mega_caps():
+    """A pick the diff engine would file under another slot can never fill this one."""
+    pool = [
+        _row("XOM", bucket="mega", z=3.0, growth=3.0, momentum=3.0),
+        _row("CRWD", bucket="large", z=3.0, growth=3.0, momentum=3.0),
+        _row("CROX", bucket="mid", z=0.1),
+        _row("TINY", bucket="small", z=0.0),
+    ]
+    assert [p.ticker for p in rank_for_individual_upside(pool)] == ["CROX", "TINY"]
 
 
 def test_defensive_prefers_canonical_etfs_first():
@@ -149,6 +156,7 @@ def test_fill_composition_assembles_picks_from_pool():
         _row("XLK", is_etf=True, sector="Information Technology", z=1.5),
         _row("NVDA", bucket="mega", sector="Information Technology", z=3.0),
         _row("CRWD", bucket="large", sector="Information Technology", z=1.5, growth=2.0, momentum=1.5),
+        _row("CROX", bucket="mid", sector="Consumer Discretionary", z=0.2),
         _row("XLU", is_etf=True, sector="Utilities", z=0.3),
     ]
     spec = CompositionSpec(
@@ -156,6 +164,7 @@ def test_fill_composition_assembles_picks_from_pool():
             Slot(kind="broad_core", target_weight_pct=60.0, picks_wanted=1),
             Slot(kind="sector_growth", target_weight_pct=20.0, picks_wanted=1, sector_hint="Information Technology"),
             Slot(kind="individual_core", target_weight_pct=10.0, picks_wanted=2),
+            Slot(kind="individual_upside", target_weight_pct=5.0, picks_wanted=1),
             Slot(kind="defensive", target_weight_pct=5.0, picks_wanted=1),
             Slot(kind="cash", target_weight_pct=5.0, picks_wanted=0),
         ),

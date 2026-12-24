@@ -36,7 +36,10 @@ MIGRATIONS = Path(__file__).resolve().parent.parent / "src/portfolio_intel/db/mi
 
 # A small, well-known universe. Technology is deliberately at least 20 names so
 # the engine's sector-relative z-scoring applies to it (MIN_SECTOR_SIZE).
-STOCKS = ["AAPL", "MSFT", "NVDA", "AVGO", "ORCL", "CRM", "ADBE", "AMD", "CSCO", "ACN", "IBM", "INTC", "QCOM", "TXN", "NOW", "INTU", "AMAT", "MU", "PANW", "ANET", "JNJ", "LLY", "UNH", "MRK", "ABBV", "PFE", "TMO", "ABT", "AMGN", "ISRG", "JPM", "BAC", "WFC", "GS", "MS", "V", "MA", "BLK", "AXP", "SCHW", "AMZN", "TSLA", "HD", "MCD", "NKE", "LOW", "SBUX", "BKNG", "COST", "PG", "KO", "PEP", "WMT", "CL", "GOOGL", "META", "NFLX", "DIS", "TMUS", "VZ", "CAT", "HON", "UNP", "GE", "RTX", "DE", "UPS", "LMT", "XOM", "CVX", "COP", "SLB", "EOG", "NEE", "DUK", "SO", "LIN", "SHW", "FCX", "PLD", "AMT"]
+STOCKS = ["AAPL", "MSFT", "NVDA", "AVGO", "ORCL", "CRM", "ADBE", "AMD", "CSCO", "ACN", "IBM", "INTC", "QCOM", "TXN", "NOW", "INTU", "AMAT", "MU", "PANW", "ANET", "JNJ", "LLY", "UNH", "MRK", "ABBV", "PFE", "TMO", "ISRG", "JPM", "BAC", "GS", "V", "MA", "BLK", "AXP", "SCHW", "AMZN", "TSLA", "HD", "MCD", "NKE", "LOW", "BKNG", "COST", "PG", "KO", "PEP", "WMT", "GOOGL", "META", "NFLX", "DIS", "TMUS", "CAT", "HON", "UNP", "GE", "RTX", "DE", "UPS", "LMT", "XOM", "CVX", "COP", "SLB", "NEE", "DUK", "LIN", "FCX", "PLD", "AMT"]
+# Mid caps, so the upside slot (mid and smaller) has candidates.
+MID_CAPS = ["LNTH", "CROX", "BOOT", "ETSY", "THO", "QLYS", "TENB", "HAE", "PII", "AAON"]
+STOCKS += MID_CAPS
 
 ETFS = ["SPY", "VOO", "QQQ", "XLK", "XLF", "XLV", "XLY", "XLP", "XLE", "XLI", "XLB", "XLU", "XLRE", "XLC", "SCHD", "VYM"]
 
@@ -125,6 +128,11 @@ def check_coverage() -> None:
     print(f"Coverage: {priced}/{want} priced, {fundamentals}/{want} with fundamentals")
     if priced < want or fundamentals < want * 0.95:
         sys.exit("Coverage too low; rerun once Yahoo rate limits clear.")
+    with get_db() as conn, conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) AS n FROM tickers WHERE NOT is_etf AND market_cap_bucket IN ('mid','small','micro')")
+        smaller = cur.fetchone()["n"]
+    if smaller < 6:
+        sys.exit(f"Only {smaller} mid or small caps; the upside slot needs candidates.")
 
 
 def close_on_or_before(ticker: str, day: date) -> float:

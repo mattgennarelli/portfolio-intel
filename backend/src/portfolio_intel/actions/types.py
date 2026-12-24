@@ -11,10 +11,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from ..diff.engine import DiffReport, Misfit, Overlap, SlotGap
+from ..diff.engine import DiffReport, Misfit, Overlap
 from ..regime.signals import RegimeSnapshot
 from ..slotting.service import ModelPortfolio
-
 
 # ---------------------------------------------------------------------------
 # Thresholds — tune in shadow validation.
@@ -63,7 +62,7 @@ DEFAULT_MAX_SINGLE_POSITION_PCT = 15.0
 MAX_TRIM_FRACTION_OF_HOLDING = 0.5
 
 
-class ActionKind(str, Enum):
+class ActionKind(str, Enum):  # noqa: UP042
     BUY = "BUY"
     SELL = "SELL"
     TRIM = "TRIM"
@@ -72,7 +71,7 @@ class ActionKind(str, Enum):
     NO_ACTION = "NO_ACTION"
 
 
-class Trigger(str, Enum):
+class Trigger(str, Enum):  # noqa: UP042
     THESIS_COLLAPSE = "thesis_collapse"
     SECTOR_DOWNTURN = "sector_downturn"
     REGIME_SHIFT = "regime_shift"
@@ -286,7 +285,7 @@ def _composition_overweight_actions(diff: DiffReport, model: ModelPortfolio) -> 
             held_per_slot.get(kind, []),
             key=lambda o: (o.composite_zscore if o.composite_zscore is not None else 0.0),
         )
-        MIN_TRIM_PP = 1.0
+        MIN_TRIM_PP = 1.0  # noqa: N806
         for c in candidates:
             if excess_remaining <= MIN_TRIM_PP:
                 break
@@ -452,4 +451,11 @@ def propose_actions(
         if a.trigger == Trigger.THESIS_COLLAPSE or a.ticker not in collapsed_tickers
     ]
 
-    return sorted(deduped, key=lambda a: (a.priority, -abs(a.magnitude_pct)))
+    # Never tell the user to buy what another trigger says to reduce.
+    reducing = {a.ticker for a in deduped if a.kind in {ActionKind.SELL, ActionKind.TRIM}}
+    consistent = [
+        a for a in deduped
+        if not (a.kind in {ActionKind.BUY, ActionKind.DEPLOY_CASH} and a.ticker in reducing)
+    ]
+
+    return sorted(consistent, key=lambda a: (a.priority, -abs(a.magnitude_pct)))

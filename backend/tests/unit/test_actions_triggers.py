@@ -4,15 +4,12 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from portfolio_intel.actions.types import ActionKind, Trigger, propose_actions
 from portfolio_intel.composition.framework import CompositionSpec, Slot
 from portfolio_intel.diff.engine import diff_portfolio
 from portfolio_intel.regime.signals import RegimeSnapshot, SectorMomentum
 from portfolio_intel.slotting.rank import SlotPick
 from portfolio_intel.slotting.service import FilledSlot, ModelPortfolio
-
 
 # --- helpers ---------------------------------------------------------------
 
@@ -335,3 +332,23 @@ def test_actions_jsonable():
         assert "kind" in d
         assert "trigger" in d
         assert "narrative" in d
+
+
+def test_no_ticker_is_both_bought_and_trimmed():
+    """The safety net: even if a slot's picks include a name being trimmed."""
+    slots = [
+        _slot("broad_core", 60.0),
+        _slot("individual_core", 10.0),
+        _slot("individual_upside", 25.0),
+        _slot("cash", 5.0, picks_wanted=0),
+    ]
+    model = _model(slots, {"broad_core": ["VTI"], "individual_core": ["XOM"], "individual_upside": ["XOM"]})
+    holdings = [_holding("VTI", 40.0, is_etf=True), _holding("XOM", 55.0, bucket="mega")]
+    diff = diff_portfolio(model, holdings)
+
+    actions = propose_actions(model=model, diff=diff, regime=_regime(), holdings=holdings, cash_weight_pct=5.0)
+
+    reduced = {a.ticker for a in actions if a.kind in {ActionKind.TRIM, ActionKind.SELL}}
+    bought = {a.ticker for a in actions if a.kind in {ActionKind.BUY, ActionKind.DEPLOY_CASH}}
+    assert "XOM" in reduced
+    assert not reduced & bought
